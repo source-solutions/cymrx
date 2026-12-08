@@ -34,8 +34,9 @@ git clone --depth 1 https://github.com/tmhorne/celtx.git upstream/celtx
 
 Packages are built with electron-builder; output goes to `dist/`. Build each
 platform on that platform (electron-builder's cross-platform helpers do not
-run on Apple Silicon Macs). Each command builds both Intel and ARM; add
-`--x64` or `--arm64` to `npx electron-builder` to build just one.
+run on Apple Silicon Macs). Each `npm run dist:*` command builds both Intel
+and ARM; to build just one, run electron-builder directly with `--arm64` or
+`--x64` (the macOS section below has examples).
 
 | Platform | Command | Output |
 |---|---|---|
@@ -46,6 +47,55 @@ run on Apple Silicon Macs). Each command builds both Intel and ARM; add
 All installers register the `.celtx` file type, so projects open from
 Finder/Explorer/file managers. On Windows and Linux a second launch with a
 `.celtx` file opens it in the running instance.
+
+### Building for macOS
+
+You need a Mac. Builds have been made and tested with Node 24 and npm 11 on
+Apple Silicon. Run `npm install` first.
+
+```sh
+# Installers (DMG and ZIP) for Apple Silicon and Intel
+npm run dist:mac
+
+# DMGs only, both architectures, unsigned even if a certificate is installed
+CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dmg --arm64 --x64
+
+# One architecture only
+npx electron-builder --mac dmg --arm64     # Apple Silicon
+npx electron-builder --mac dmg --x64       # Intel
+
+# Just the app, no installer (for this Mac's architecture)
+npm run pack
+```
+
+Output in `dist/`:
+
+| File | What it is |
+|---|---|
+| `Cymrx-<version>-arm64.dmg` | Apple Silicon installer |
+| `Cymrx-<version>.dmg` | Intel installer (no architecture in the name) |
+| `.zip` files (from `npm run dist:mac`) | The same apps, zipped |
+| `mac-arm64/Cymrx.app` | The Apple Silicon app itself |
+| `mac/Cymrx.app` | The Intel app itself |
+
+Things to know:
+
+- **Quit Cymrx before rebuilding.** If a copy is running from `dist/`,
+  rebuilding replaces its files underneath it and its next window can show
+  garbage (for example, the app's own source code as text).
+- **npm warning.** `npm install` may warn that Electron's install script is
+  not approved. The build still works; `npm install-scripts approve electron`
+  silences it.
+- **Separate builds, not universal.** The Apple Silicon and Intel apps are
+  separate downloads. electron-builder can make one universal app with
+  `--universal` instead of `--arm64 --x64`; that has not been tested here.
+- **Opening an unsigned build on another Mac.** macOS blocks it the first
+  time. Open it once, then go to System Settings ▸ Privacy & Security and
+  choose **Open Anyway**. Alternatively, after copying it to Applications:
+  `xattr -dr com.apple.quarantine /Applications/Cymrx.app`. Signing and
+  notarizing (below) removes the need for either.
+- **Intel builds can't be launch-tested on an Apple Silicon Mac** without
+  Rosetta; test them on an Intel Mac.
 
 ### macOS signing and notarization
 
