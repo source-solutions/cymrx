@@ -4,7 +4,7 @@
 
 #print-root { display: none; }
 
-.print-doc { font: 12pt/16px "Courier Prime", "Courier New", Courier, monospace; color: #000; }
+.print-doc { font: 12pt/16px var(--script-font, "Courier Prime", "Courier New", Courier, monospace); color: #000; }
 .print-page {
   position: relative; width: var(--paper-w); height: var(--paper-h);
   overflow: hidden; background: #fff; break-after: page; page-break-after: always;

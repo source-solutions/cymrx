@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3f8f7f"/>
+      <stop offset="1" stop-color="#1d4c43"/>
+    </linearGradient>
+    <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef1ef"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
+  <!-- page -->
+  <path d="M300 230 H640 L760 350 V800 Q760 820 740 820 H300 Q280 820 280 800 V250 Q280 230 300 230 Z" fill="url(#pg)"/>
+  <path d="M640 230 V330 Q640 350 660 350 H760 Z" fill="#cfd8d4"/>
+  <!-- clapper band -->
+  <rect x="280" y="380" width="480" height="40" fill="#e8742a"/>
+  <path d="M330 380 l40 40 h40 l-40 -40 z M430 380 l40 40 h40 l-40 -40 z M530 380 l40 40 h40 l-40 -40 z M630 380 l40 40 h40 l-40 -40 z" fill="#ffffff" opacity="0.85"/>
+  <!-- script lines: heading, action, cue, dialogue -->
+  <rect x="330" y="470" width="300" height="22" rx="11" fill="#1d4c43"/>
+  <rect x="330" y="520" width="380" height="16" rx="8" fill="#8aa39c"/>
+  <rect x="330" y="552" width="330" height="16" rx="8" fill="#8aa39c"/>
+  <rect x="470" y="608" width="120" height="16" rx="8" fill="#1d4c43"/>
+  <rect x="410" y="642" width="240" height="16" rx="8" fill="#8aa39c"/>
+  <rect x="410" y="674" width="200" height="16" rx="8" fill="#8aa39c"/>
+  <rect x="330" y="730" width="300" height="16" rx="8" fill="#8aa39c"/>
+</svg>

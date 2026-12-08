@@ -17,21 +17,21 @@
     <div class="drag"></div>
     <div id="project-title" title="Project title"></div>
     <div class="titlebar-actions">
-      <button id="btn-save" class="tb" title="Save Project (⌘S)">Save</button>
+      <button id="btn-save" class="tb" title="Save Project (⌘S)" data-i18n="ui.save">Save</button>
     </div>
   </header>
 
   <main id="workspace">
     <aside id="library" aria-label="Project Library">
       <div class="pane-header">
-        <span>Project Library</span>
+        <span data-i18n="ui.projectLibrary">Project Library</span>
         <span class="spacer"></span>
         <button id="btn-add-doc" class="icon" title="Add Item">＋</button>
         <button id="btn-add-folder" class="icon" title="Add Folder">⌸</button>
         <button id="btn-delete-doc" class="icon" title="Delete Item">－</button>
       </div>
       <ul id="tree" role="tree" tabindex="0"></ul>
-      <div class="pane-header sub"><span>Scenes</span></div>
+      <div class="pane-header sub"><span data-i18n="ui.scenes">Scenes</span></div>
       <ol id="scene-nav" class="scene-nav"></ol>
     </aside>
 
@@ -46,10 +46,10 @@
     <div class="start-card">
       <h1>Cymrx</h1>
       <p class="tagline">Screenwriting and pre-production</p>
-      <h2>Start a new project</h2>
+      <h2 data-i18n="ui.newProject">Start a new project</h2>
       <div id="template-grid" class="template-grid"></div>
       <div class="start-actions">
-        <button id="start-open" class="primary">Open a Project…</button>
+        <button id="start-open" class="primary" data-i18n="ui.openProject">Open a Project…</button>
       </div>
     </div>
   </div>
@@ -59,7 +59,7 @@
       <h2>Add Item</h2>
       <div id="add-grid" class="template-grid small"></div>
       <label>Title <input id="add-title" required></label>
-      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Add</button></menu>
+      <menu><button value="cancel" formnovalidate data-i18n="ui.cancel">Cancel</button><button value="ok" class="primary" data-i18n="ui.add">Add</button></menu>
     </form>
   </dialog>
 
@@ -67,7 +67,7 @@
     <form method="dialog">
       <h2 id="prompt-title"></h2>
       <label><span id="prompt-label"></span> <input id="prompt-input"></label>
-      <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">OK</button></menu>
+      <menu><button value="cancel" formnovalidate data-i18n="ui.cancel">Cancel</button><button value="ok" class="primary" data-i18n="ui.ok">OK</button></menu>
     </form>
   </dialog>
 

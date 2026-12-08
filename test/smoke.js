@@ -19,6 +19,10 @@ const outFile = path.join(os.tmpdir(), `cymrx-smoke-${process.pid}.celtx`);
 const errors = [];
 const log = (...a) => console.log('[smoke]', ...a);
 
+// Isolate preferences and backups from the user's real profile.
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'cymrx-smoke-profile-'));
+app.setPath('userData', userData);
+
 // Load the app normally (window, menus, IPC).
 require('../src/main/main.js');
 
@@ -433,6 +437,27 @@ async function run(win) {
   if (cal.events !== 1 || cal.shoot !== 5) throw new Error('calendar wrong');
   await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
 
+  /* ---------------- milestone 7 ---------------- */
+  const prefs = await js(`(async () => { const a = await window.cymrx.prefs.set({ theme: 'dark', autosaveMinutes: 1, defaultPaper: 'A4' });
+    const b = await window.cymrx.prefs.set({ theme: 'neon', autosaveMinutes: 7 }); const c = await window.cymrx.prefs.get();
+    await window.cymrx.prefs.set({ theme: 'system', autosaveMinutes: 5, defaultPaper: 'USLetter' });
+    return { a: [a.theme, a.autosaveMinutes, a.defaultPaper], b: [b.theme, b.autosaveMinutes], c: c.theme }; })()`);
+  log('prefs:', JSON.stringify(prefs));
+  if (prefs.a.join() !== 'dark,1,A4' || prefs.b.join() !== 'dark,1' || prefs.c !== 'dark') throw new Error('preferences not stored/validated');
+  const fr = await js(`(async () => { const i = await import('./js/i18n.js'); const { MODES } = await import('./js/formats.js'); const { DEPT_BY_ID } = await import('./js/catalog.js');
+    await i.initI18n('fr-CA'); const out = { locale: i.currentLocale, heading: MODES.film.elements[0][1], props: DEPT_BY_ID.Props.label, save: i.t('menu.save') };
+    await i.initI18n('en'); out.back = MODES.film.elements[0][1]; return out; })()`);
+  log('french:', JSON.stringify(fr));
+  if (fr.locale !== 'fr' || fr.heading !== 'En-tête' || fr.props !== 'Accessoires' || fr.back !== 'Scene Heading') throw new Error('i18n failed');
+  // Run the real autosave path seven times (it writes project.rdf, then backs up).
+  const backupTitle = await js(`${E}.then(async a => { for (let i = 0; i < 7; i++) { a.project.dirty = true; a._lastBackup = 0; await a.autosave(0); await new Promise(r => setTimeout(r, 1100)); }
+    return a.project.title; })`);
+  const bdir = path.join(userData, 'Backups');
+  const kept = fs.readdirSync(bdir).filter((f) => f.startsWith(backupTitle + ' ')).sort();
+  const bzip = await JSZip.loadAsync(fs.readFileSync(path.join(bdir, kept[kept.length - 1])));
+  log('backups kept:', kept.length, 'last has project.rdf:', !!bzip.file('project.rdf'));
+  if (kept.length !== 5 || !bzip.file('project.rdf')) throw new Error('autosave backups wrong');
+
   const beforeSave = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
   // Save a copy and verify the archive.
   await js(`import('./js/app.js').then(async m => { const a = m.default; const api = window.cymrx;
@@ -499,6 +524,7 @@ async function run(win) {
   fs.unlinkSync(outFile);
 
   if (errors.length) throw new Error('console errors:\n  ' + errors.join('\n  '));
+  fs.rmSync(userData, { recursive: true, force: true });
   log('PASS');
   app.exit(0);
 }

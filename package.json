@@ -8,13 +8,84 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test \"test/**/*.test.mjs\""
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "icon": "electron tools/make-icon.js",
+    "locales": "node tools/import-locales.mjs upstream/celtx/celtx/base/resources/locale",
+    "smoke": "electron test/smoke.js",
+    "dist:mac": "electron-builder --mac --arm64 --x64",
+    "dist:win": "electron-builder --win --x64",
+    "dist:linux": "electron-builder --linux --x64",
+    "pack": "electron-builder --dir"
   },
   "dependencies": {
     "jszip": "^3.10.1"
   },
   "devDependencies": {
     "@xmldom/xmldom": "^0.8.10",
-    "electron": "^33.2.1"
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "author": {
+    "name": "Cymrx contributors"
+  },
+  "homepage": "https://github.com/tmhorne/celtx",
+  "build": {
+    "appId": "org.cymrx.app",
+    "productName": "Cymrx",
+    "copyright": "Derived from Celtx 2.9.7 (MPL 2.0). Not affiliated with Celtx Inc.",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "LICENSE",
+      "README.md",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "fileAssociations": [
+      {
+        "ext": "celtx",
+        "name": "Celtx Project",
+        "description": "Celtx / Cymrx project",
+        "role": "Editor",
+        "mimeType": "application/x-celtx"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": false
+    },
+    "dmg": {
+      "title": "Cymrx ${version}"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "maintainer": "Cymrx contributors"
+    }
   }
 }

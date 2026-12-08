@@ -13,6 +13,7 @@ import { renderPrint } from './print.js';
 import { RichTextEditor, OutlineCards } from './editors/rich-text-editor.js';
 import { CharacterOutlineEditor, BookmarkEditor, ExternalFileEditor, isWebURL } from './editors/item-editors.js';
 import { NS, lit } from './rdf.js';
+import { initI18n, t, translateDOM, LOCALES } from './i18n.js';
 import { Catalog, DEPARTMENTS, DEPT_BY_CLASS } from './catalog.js';
 import { CatalogEditor } from './editors/catalog-editor.js';
 import { StoryboardEditor } from './editors/storyboard-editor.js';
@@ -76,6 +77,16 @@ class App {
   /* ------------------------------------------------------------------ */
 
   async start() {
+    this.prefs = await api.prefs.get();
+    await initI18n(this.prefs.locale);
+    translateDOM();
+    this.applyPrefs(this.prefs);
+    api.prefs.onChange(async (p) => {
+      const relang = p.locale !== this.prefs.locale;
+      this.prefs = p;
+      this.applyPrefs(p);
+      if (relang) this.toast('Language changed — new windows and reopened documents use it.', 4000);
+    });
     const open = new URLSearchParams(location.search).get('open');
     this.renderTemplates($('#template-grid'), (t) => this.newProject(t));
     if (open) await this.openProject(open);
@@ -83,6 +94,57 @@ class App {
   }
 
   showStart(show) { $('#start-screen').hidden = !show; }
+
+  applyPrefs(p) {
+    document.documentElement.style.setProperty('--script-font', `"${p.scriptFont}", "Courier Prime", "Courier New", Courier, monospace`);
+    clearInterval(this._autosave);
+    this._lastBackup = Date.now();
+    if (p.autosaveMinutes > 0) {
+      this._autosave = setInterval(() => this.autosave(p.autosaveMinutes), 30 * 1000);
+    }
+  }
+
+  /** Write a backup copy of the working project; the user's file is untouched. */
+  async autosave(minutes) {
+    if (!this.project || !this.isDirty() || this._backingUp) return;
+    if (Date.now() - this._lastBackup < minutes * 60 * 1000) return;
+    this._backingUp = true;
+    try {
+      for (const { editor } of this.editors.values()) if (editor.dirty && editor.save) { await editor.save(); this.project.dirty = true; }
+      await api.project.writeText(this.project.workdir, 'project.rdf', this.project.serialize());
+      await api.backup(this.project.workdir, this.project.title);
+      this._lastBackup = Date.now();
+    } catch (e) {
+      console.warn('autosave failed', e);
+    } finally {
+      this._backingUp = false;
+      this.renderTitle();
+    }
+  }
+
+  async preferencesDialog() {
+    const p = this.prefs;
+    const names = new Intl.DisplayNames([this.prefs.locale || 'en'], { type: 'language' });
+    const langLabel = (l) => { try { return `${names.of(l)} (${l})`; } catch { return l; } };
+    const langs = ['auto', ...LOCALES];
+    const langLabels = langs.map((l) => (l === 'auto' ? `System (${p.systemLocale})` : langLabel(l)));
+    const v = await this.formDialog(t('ui.preferences'), [
+      ['language', 'Language', langLabels[Math.max(0, langs.indexOf(p.language))], langLabels],
+      ['theme', 'Appearance', p.theme, ['system', 'light', 'dark']],
+      ['scriptFont', 'Script font', p.scriptFont, ['Courier Prime', 'Courier New', 'Courier', 'Menlo']],
+      ['defaultPaper', 'Paper for new scripts', p.defaultPaper, ['USLetter', 'A4']],
+      ['autosaveMinutes', 'Autosave backup every', String(p.autosaveMinutes), ['0', '1', '2', '5', '10', '15', '30']],
+      ['spellcheck', 'Check spelling', p.spellcheck ? 'yes' : 'no', ['yes', 'no']],
+      ['showTags', 'Show breakdown tags', p.showTags ? 'yes' : 'no', ['no', 'yes']],
+    ]);
+    if (!v) return;
+    this.prefs = await api.prefs.set({
+      language: langs[langLabels.indexOf(v.language)] || 'auto',
+      theme: v.theme, scriptFont: v.scriptFont, defaultPaper: v.defaultPaper,
+      autosaveMinutes: Number(v.autosaveMinutes), spellcheck: v.spellcheck === 'yes', showTags: v.showTags === 'yes',
+    });
+    this.applyPrefs(this.prefs);
+  }
 
   renderTemplates(grid, onPick) {
     grid.replaceChildren(...TEMPLATES.map((t) => {
@@ -180,7 +242,8 @@ class App {
       case 'export': return this.exportScript();
       case 'find': return this.findDialog();
       case 'toggle-library': return document.body.classList.toggle('hide-library');
-      case 'about': return this.toast('Cymrx — derived from the Celtx 2.9.7 source code (MPL 2.0).', 4000);
+      case 'preferences': return this.preferencesDialog();
+      case 'about': return api.dialogs.confirm({ type: 'info', message: 'Cymrx', detail: 'A screenwriting and pre-production suite.\n\nDerived from the Celtx 2.9.7 source code, used under the Mozilla Public License 2.0. Cymrx is not affiliated with Celtx Inc.\nTranslations from the Celtx 2.9.7 locales (MPL 2.0).', buttons: ['OK'], cancelId: 0 });
       default: return this.toast(`“${cmd}” is not available yet.`);
     }
   }
@@ -277,7 +340,7 @@ class App {
       p.dirty = false;
       for (const e of this.editors.values()) e.tab.classList.remove('dirty');
       this.renderTitle();
-      this.toast('Saved');
+      this.toast(t('ui.saved'));
       return true;
     } catch (e) {
       console.error(e);
@@ -584,9 +647,9 @@ class App {
     };
     const seg = document.createElement('div');
     seg.className = 'segmented';
-    const bScript = mk('Script', () => this.showScriptView(ed));
-    const bCards = mk('Cards', () => this.showCards(ed), 'Index cards (scenes)');
-    const bBreak = mk('Breakdown', () => this.showBreakdown(ed), 'Scene breakdown');
+    const bScript = mk(t('ui.script'), () => this.showScriptView(ed));
+    const bCards = mk(t('ui.cards'), () => this.showCards(ed), 'Index cards (scenes)');
+    const bBreak = mk(t('ui.breakdown'), () => this.showBreakdown(ed), 'Scene breakdown');
     ({ cards: bCards, breakdown: bBreak }[entry.view] || bScript).classList.add('on');
     seg.append(bScript, bCards, bBreak);
 
@@ -613,7 +676,7 @@ class App {
     }
     const tag = document.createElement('select');
     tag.title = 'Tag the selected words as a production item (⇧⌘T)';
-    tag.append(new Option('Tag as…', ''));
+    tag.append(new Option(t('ui.tagAs'), ''));
     for (const d of DEPARTMENTS) tag.append(new Option(d.label, d.id));
     tag.disabled = entry.view !== 'script' || ed.isLocked;
     tag.addEventListener('mousedown', () => { this._tagRange = window.getSelection().rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null; });
@@ -623,7 +686,7 @@ class App {
       if (this._tagRange) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(this._tagRange); }
       this.tagWith(ed, id);
     });
-    const showTags = mk(ed.page.classList.contains('show-tags') ? 'Hide Tags' : 'Show Tags', () => {
+    const showTags = mk(ed.page.classList.contains('show-tags') ? t('ui.hideTags') : t('ui.showTags'), () => {
       ed.page.classList.toggle('show-tags');
       this.renderToolbar();
     }, 'Highlight tagged production items');
@@ -631,10 +694,10 @@ class App {
     const grow = document.createElement('span'); grow.className = 'grow';
     const stat = document.createElement('span'); stat.className = 'stat'; stat.id = 'script-stats';
     const items = [seg, sel, tag, showTags,
-      mk('Title Page', () => this.titlePageDialog(ed)),
+      mk(t('ui.titlePage'), () => this.titlePageDialog(ed)),
       mk('Scenes #', () => this.sceneNumbersDialog(ed), 'Scene numbering'),
       mk('Revise…', () => this.createRevisionDialog(ed), 'Start a new revision'),
-      mk('Report', () => this.showReport(ed), 'Scene, cast and location report'),
+      mk(t('ui.report'), () => this.showReport(ed), 'Scene, cast and location report'),
       mk('PDF', () => this.exportPDF(), 'Export PDF')];
     if (ed.revisionNumber > 0) {
       const rev = document.createElement('span');
@@ -664,7 +727,7 @@ class App {
       const seg = document.createElement('div');
       seg.className = 'segmented';
       const bText = mk('Outline', () => this.showRichView(ed));
-      const bCards = mk('Cards', () => this.showOutlineCards(ed));
+      const bCards = mk(t('ui.cards'), () => this.showOutlineCards(ed));
       (entry.view === 'cards' ? bCards : bText).classList.add('on');
       seg.append(bText, bCards);
       bar.append(seg);

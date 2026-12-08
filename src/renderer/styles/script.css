@@ -18,7 +18,7 @@
   background: var(--page); color: var(--page-ink);
   box-shadow: 0 1px 3px rgba(0,0,0,.2);
   padding: var(--in) var(--in) var(--in) calc(var(--in) * 1.5);
-  font: 12pt/var(--line) "Courier Prime", "Courier New", Courier, monospace;
+  font: 12pt/var(--line) var(--script-font, "Courier Prime", "Courier New", Courier, monospace);
   min-height: calc(var(--in) * 11);
   outline: none; caret-color: #000;
   position: relative;
@@ -146,7 +146,7 @@
 
 /* ---- title page (printing and preview) ---- */
 .title-page {
-  display: none; font: 12pt/1.2 "Courier Prime", "Courier New", Courier, monospace;
+  display: none; font: 12pt/1.2 var(--script-font, "Courier Prime", "Courier New", Courier, monospace);
   height: 9in; position: relative; color: #000;
 }
 @media print { .title-page.enabled { display: block; } }

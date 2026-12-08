@@ -41,6 +41,12 @@ contextBridge.exposeInMainWorld('cymrx', {
     writeText: invoke('file:write-text'),
   },
   printToPDF: invoke('print:pdf'),
+  prefs: {
+    get: invoke('prefs:get'),
+    set: invoke('prefs:set'),
+    onChange(fn) { ipcRenderer.on('prefs:changed', (e, p) => fn(p)); },
+  },
+  backup: invoke('backup:write'),
   pathForFile: (file) => webUtils.getPathForFile(file),
   onMenu(fn) {
     ipcRenderer.on('menu', (e, cmd, ...args) => fn(cmd, ...args));

@@ -74,6 +74,7 @@ export class ScriptEditor {
     this.page.replaceChildren(...this.importBody(doc.body));
     this.ensureContent();
     this.page.classList.toggle('paper-A4', this.paperKey === 'A4');
+    if (this.app.prefs?.showTags) this.page.classList.add('show-tags');
     this.page.contentEditable = this.isLocked ? 'false' : 'true';
     this.el.classList.toggle('locked', this.isLocked);
     this.page.querySelectorAll('span.note').forEach((n) => { n.title = n.getAttribute('text') || ''; });
@@ -85,7 +86,9 @@ export class ScriptEditor {
   }
 
   emptyDocument() {
-    return `<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head>`
+    const paper = this.app.prefs?.defaultPaper === 'A4' ? 'A4' : 'USLetter';
+    return `<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">`
+      + `<link rel="stylesheet" type="text/css" href="chrome://celtx/content/style/${this.mode}/${paper}/Normal.css"></head>`
       + `<body><p class="${this.cfg.defaultElement}"><br></p></body></html>`;
   }
 

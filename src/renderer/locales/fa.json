@@ -1,0 +1,7 @@
+{
+ "_source": "Translated strings from the Celtx 2.9.7 fa locale (MPL 2.0).",
+ "doctype.ScriptDocument": "Script",
+ "doctype.CalendarDocument": "Schedule",
+ "ui.close": "Close = خروج",
+ "ui.newProject": "start a new project"
+}

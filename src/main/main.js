@@ -6,7 +6,8 @@
  */
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme } = require('electron');
+const prefs = require('./prefs');
 const path = require('path');
 const fs = require('fs');
 const archive = require('./archive');
@@ -30,6 +31,7 @@ function createWindow(openPath) {
     },
   });
   windows.add(win);
+  win.webContents.session.setSpellCheckerEnabled(prefs.load().spellcheck);
   win.on('closed', () => windows.delete(win));
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'),
     openPath ? { query: { open: openPath } } : undefined);
@@ -77,121 +79,182 @@ function send(cmd, ...args) {
   if (win) win.webContents.send('menu', cmd, ...args);
 }
 
+/* ---------- translation for native menus ---------- */
+
+const LOCALE_DIR = path.join(__dirname, '..', 'renderer', 'locales');
+let menuStrings = {};
+
+function resolveLocale(tag) {
+  const files = fs.readdirSync(LOCALE_DIR).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5));
+  const t = String(tag || 'en').replace('_', '-');
+  const exact = files.find((l) => l.toLowerCase() === t.toLowerCase());
+  if (exact) return exact;
+  const lang = t.split('-')[0].toLowerCase();
+  return files.find((l) => l.toLowerCase() === lang) || files.find((l) => l.toLowerCase().startsWith(lang + '-')) || 'en';
+}
+
+function currentLocale() {
+  const p = prefs.load();
+  return resolveLocale(p.language === 'auto' ? app.getLocale() : p.language);
+}
+
+function loadMenuStrings() {
+  const read = (l) => { try { return JSON.parse(fs.readFileSync(path.join(LOCALE_DIR, `${l}.json`), 'utf8')); } catch { return {}; } };
+  const en = read('en');
+  const loc = currentLocale();
+  menuStrings = { ...en, ...(loc === 'en' ? {} : read(loc)) };
+}
+
+const tr = (key) => menuStrings[key] || key;
+
 function buildMenu() {
+  loadMenuStrings();
   const isMac = process.platform === 'darwin';
+  const item = (key, cmd, accelerator, extra = {}) => ({ label: tr(key), ...(accelerator ? { accelerator } : {}), click: () => send(cmd), ...extra });
   const template = [
     ...(isMac ? [{
       label: 'Cymrx',
       submenu: [
-        { label: 'About Cymrx', click: () => send('about') },
+        item('menu.about', 'about'),
         { type: 'separator' },
-        { label: 'Settings…', accelerator: 'Cmd+,', click: () => send('preferences') },
+        item('menu.preferences', 'preferences', 'Cmd+,'),
         { type: 'separator' },
         { role: 'services' },
         { type: 'separator' },
         { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
         { type: 'separator' },
-        { role: 'quit' },
+        { role: 'quit', label: `${tr('menu.quit')} Cymrx` },
       ],
     }] : []),
     {
-      label: 'File',
+      label: tr('menu.file'),
       submenu: [
-        { label: 'New Project…', accelerator: 'CmdOrCtrl+N', click: () => send('new-project') },
-        { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => createWindow() },
-        { label: 'Open Project…', accelerator: 'CmdOrCtrl+O', click: () => send('open-project') },
-        { role: 'recentDocuments', submenu: [{ role: 'clearRecentDocuments' }] },
+        item('menu.newProject', 'new-project', 'CmdOrCtrl+N'),
+        { label: tr('menu.newWindow'), accelerator: 'CmdOrCtrl+Shift+N', click: () => createWindow() },
+        item('menu.openProject', 'open-project', 'CmdOrCtrl+O'),
+        ...(isMac || process.platform === 'win32' ? [{ role: 'recentDocuments', label: tr('menu.openRecent'), submenu: [{ role: 'clearRecentDocuments' }] }] : []),
         { type: 'separator' },
-        { label: 'Add Item…', accelerator: 'CmdOrCtrl+Shift+A', click: () => send('add-document') },
-        { label: 'Add Folder…', click: () => send('add-folder') },
-        { label: 'Attach File…', click: () => send('add-file') },
+        item('menu.addItem', 'add-document', 'CmdOrCtrl+Shift+A'),
+        item('menu.addFolder', 'add-folder'),
+        item('menu.attachFile', 'add-file'),
         { type: 'separator' },
-        { label: 'Save Project', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
-        { label: 'Save Project As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('save-as') },
+        item('menu.save', 'save', 'CmdOrCtrl+S'),
+        item('menu.saveAs', 'save-as', 'CmdOrCtrl+Shift+S'),
+        { label: tr('menu.showBackups'), click: () => { fs.mkdirSync(backupDir(), { recursive: true }); shell.openPath(backupDir()); } },
         { type: 'separator' },
-        { label: 'Import Script…', click: () => send('import') },
-        { label: 'Export Script…', click: () => send('export') },
+        item('menu.import', 'import'),
+        item('menu.export', 'export'),
         { type: 'separator' },
-        { label: 'Print / Export PDF…', accelerator: 'CmdOrCtrl+P', click: () => send('print') },
+        item('menu.print', 'print', 'CmdOrCtrl+P'),
         { type: 'separator' },
-        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => send('close-tab') },
-        ...(isMac ? [] : [{ type: 'separator' }, { role: 'quit' }]),
+        item('menu.closeTab', 'close-tab', 'CmdOrCtrl+W'),
+        ...(isMac ? [] : [{ type: 'separator' }, item('menu.preferences', 'preferences', 'Ctrl+,'), { type: 'separator' }, { role: 'quit', label: tr('menu.quit') }]),
       ],
     },
     {
-      label: 'Edit',
+      label: tr('menu.edit'),
       submenu: [
-        { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => send('undo') },
-        { label: 'Redo', accelerator: 'Shift+CmdOrCtrl+Z', click: () => send('redo') },
+        item('menu.undo', 'undo', 'CmdOrCtrl+Z'),
+        item('menu.redo', 'redo', 'Shift+CmdOrCtrl+Z'),
         { type: 'separator' },
-        { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
-        { role: 'selectAll' },
+        { role: 'cut', label: tr('menu.cut') }, { role: 'copy', label: tr('menu.copy') }, { role: 'paste', label: tr('menu.paste') },
+        { role: 'selectAll', label: tr('menu.selectAll') },
         { type: 'separator' },
-        { label: 'Find and Replace…', accelerator: 'CmdOrCtrl+F', click: () => send('find') },
+        item('menu.find', 'find', 'CmdOrCtrl+F'),
       ],
     },
     {
-      label: 'Script',
+      label: tr('menu.script'),
       submenu: [
-        ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
-          label: `Element ${n}`,
-          accelerator: `CmdOrCtrl+${n}`,
-          click: () => send('format', n - 1),
-        })),
+        ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ label: `${tr('menu.element')} ${n}`, accelerator: `CmdOrCtrl+${n}`, click: () => send('format', n - 1) })),
         { type: 'separator' },
-        { label: 'Insert Note…', accelerator: 'CmdOrCtrl+Alt+N', click: () => send('note') },
-        { label: 'Toggle Dual Dialogue', accelerator: 'CmdOrCtrl+Alt+D', click: () => send('dual') },
-        { label: 'Omit / Restore Scene', click: () => send('omit') },
+        item('menu.insertNote', 'note', 'CmdOrCtrl+Alt+N'),
+        item('menu.dualDialog', 'dual', 'CmdOrCtrl+Alt+D'),
+        item('menu.omitScene', 'omit'),
         { type: 'separator' },
-        { label: 'Scene Numbering…', click: () => send('scene-numbers') },
-        { label: 'Title Page…', click: () => send('title-page') },
-        { label: 'Page Setup…', click: () => send('page-setup') },
+        item('menu.sceneNumbers', 'scene-numbers'),
+        item('menu.titlePage', 'title-page'),
+        item('menu.pageSetup', 'page-setup'),
         { type: 'separator' },
-        { label: 'Index Cards', accelerator: 'CmdOrCtrl+Alt+C', click: () => send('cards') },
-        { label: 'Breakdown', accelerator: 'CmdOrCtrl+Alt+B', click: () => send('breakdown') },
-        { label: 'Script Report', accelerator: 'CmdOrCtrl+Alt+R', click: () => send('report') },
+        item('menu.indexCards', 'cards', 'CmdOrCtrl+Alt+C'),
+        item('menu.breakdown', 'breakdown', 'CmdOrCtrl+Alt+B'),
+        item('menu.scriptReport', 'report', 'CmdOrCtrl+Alt+R'),
         { type: 'separator' },
         {
-          label: 'Revisions',
+          label: tr('menu.revisions'),
           submenu: [
-            { label: 'New Revision…', click: () => send('revision-create') },
-            { label: 'Show Revision Marks', type: 'checkbox', checked: true, click: (item) => send('revision-marks', item.checked) },
-            { label: 'Clear Revision Marks…', click: () => send('revision-clear') },
+            item('menu.newRevision', 'revision-create'),
+            { label: tr('menu.showRevisionMarks'), type: 'checkbox', checked: true, click: (mi) => send('revision-marks', mi.checked) },
+            item('menu.clearRevisionMarks', 'revision-clear'),
           ],
         },
-        { label: 'Lock / Unlock Script', click: () => send('lock') },
-        { label: 'Lock / Unlock Pages', click: () => send('lock-pages') },
+        item('menu.lockScript', 'lock'),
+        item('menu.lockPages', 'lock-pages'),
       ],
     },
     {
-      label: 'Production',
+      label: tr('menu.production'),
       submenu: [
-        { label: 'Tag Selection…', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('tag') },
-        { label: 'Show / Hide Tags', click: () => send('show-tags') },
-        { label: 'Auto Breakdown', click: () => send('auto-breakdown') },
+        item('menu.tagSelection', 'tag', 'CmdOrCtrl+Shift+T'),
+        item('menu.showTags', 'show-tags'),
+        item('menu.autoBreakdown', 'auto-breakdown'),
         { type: 'separator' },
-        { label: 'Master Catalog', accelerator: 'CmdOrCtrl+Alt+K', click: () => send('catalog') },
-        { label: 'Breakdown Sheets PDF…', click: () => send('breakdown-sheets') },
+        item('menu.masterCatalog', 'catalog', 'CmdOrCtrl+Alt+K'),
+        item('menu.breakdownSheets', 'breakdown-sheets'),
         { type: 'separator' },
-        { label: 'Play Storyboard', accelerator: 'CmdOrCtrl+Alt+P', click: () => send('play') },
+        item('menu.playStoryboard', 'play', 'CmdOrCtrl+Alt+P'),
       ],
     },
     {
-      label: 'View',
+      label: tr('menu.view'),
       submenu: [
-        { label: 'Toggle Project Library', accelerator: 'CmdOrCtrl+Alt+L', click: () => send('toggle-library') },
-        { label: 'Toggle Sidebar', accelerator: 'CmdOrCtrl+Alt+S', click: () => send('toggle-sidebar') },
+        item('menu.toggleLibrary', 'toggle-library', 'CmdOrCtrl+Alt+L'),
         { type: 'separator' },
         { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
         { type: 'separator' },
         { role: 'togglefullscreen' },
-        { role: 'toggleDevTools' },
+        ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }]),
       ],
     },
-    { role: 'windowMenu' },
+    { role: 'windowMenu', label: tr('menu.window') },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
+
+/* ---------- preferences ---------- */
+
+function applyPrefs() {
+  const p = prefs.load();
+  nativeTheme.themeSource = p.theme;
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.session.setSpellCheckerEnabled(p.spellcheck);
+}
+
+ipcMain.handle('prefs:get', () => ({ ...prefs.load(), locale: currentLocale(), systemLocale: app.getLocale() }));
+ipcMain.handle('prefs:set', (e, update) => {
+  const before = prefs.load();
+  const after = prefs.save(update);
+  applyPrefs();
+  if (after.language !== before.language) buildMenu();
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('prefs:changed', { ...after, locale: currentLocale() });
+  return { ...after, locale: currentLocale() };
+});
+
+/* ---------- autosave backups ---------- */
+
+function backupDir() { return path.join(app.getPath('userData'), 'Backups'); }
+
+ipcMain.handle('backup:write', async (e, workdir, title) => {
+  const dir = backupDir();
+  await fs.promises.mkdir(dir, { recursive: true });
+  const base = String(title || 'Untitled').replace(/[^\w .-]+/g, '_').slice(0, 80) || 'Untitled';
+  const stampStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const file = path.join(dir, `${base} ${stampStr}.celtx`);
+  await archive.pack(workdir, file);
+  // Keep the five most recent backups per project title.
+  const mine = (await fs.promises.readdir(dir)).filter((f) => f.startsWith(base + ' ') && f.endsWith('.celtx')).sort();
+  for (const old of mine.slice(0, Math.max(0, mine.length - 5))) await fs.promises.unlink(path.join(dir, old)).catch(() => {});
+  return file;
+});
 
 /* ---------- IPC: project files ---------- */
 
@@ -312,15 +375,32 @@ app.on('open-file', (e, p) => {
   else pendingOpen = p;
 });
 
-app.whenReady().then(() => {
-  app.setName('Cymrx');
-  buildMenu();
-  const cliFile = process.argv.slice(1).find((a) => a.endsWith('.celtx'));
-  createWindow(pendingOpen || cliFile || null);
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+const fileArg = (argv) => argv.slice(1).find((a) => /\.celtx$/i.test(a) && fs.existsSync(a));
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  // Windows/Linux: a second launch (e.g. double-clicking a .celtx) hands
+  // its arguments to this instance.
+  app.on('second-instance', (e, argv) => {
+    const f = fileArg(argv);
+    if (f) createWindow(f);
+    else {
+      const w = BrowserWindow.getAllWindows()[0];
+      if (w) { if (w.isMinimized()) w.restore(); w.focus(); } else createWindow();
+    }
   });
-});
+
+  app.whenReady().then(() => {
+    app.setName('Cymrx');
+    applyPrefs();
+    buildMenu();
+    createWindow(pendingOpen || fileArg(process.argv) || null);
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

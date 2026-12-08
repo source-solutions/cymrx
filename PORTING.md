@@ -82,6 +82,22 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
       shooting-schedule report and cast day-out-of-days (PDF); production
       calendar (month view, events, shoot-day overlay); locked pages with
       A-page numbering (locking never changes the current layout).
-- [ ] **M7 — Polish and distribution**: preferences, localisation (upstream
-      ships 40 locales), signed and notarised macOS build, Windows/Linux
-      installers, `.celtx` file association.
+- [x] **M7 — Polish and distribution**: preferences (language, theme,
+      script font, default paper, autosave interval, spellcheck, tags);
+      autosave backups that never touch the user's file; UI translation
+      with 37 locales generated from the Celtx 2.9.7 translations by
+      context-aware matching (menus, element names, departments, document
+      types, main toolbar; other strings fall back to English); original
+      app icon; electron-builder packaging with `.celtx` file association,
+      single-instance file opening on Windows/Linux, hardened-runtime
+      entitlements and opt-in notarization. Verified: unsigned arm64 macOS
+      DMG builds and runs. *To validate on target systems:* Windows NSIS
+      and Linux AppImage/deb builds, signed/notarized macOS build.
+
+## Known gaps after M7
+
+- Undo in storyboards, shot setups and the stripboard.
+- Translation covers the main UI surfaces only; dialogs and editor panels
+  are English.
+- Audio-visual scripts print their two columns sequentially.
+- PDF exports other than scripts are US Letter only.
