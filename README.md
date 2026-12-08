@@ -48,6 +48,22 @@ All installers register the `.celtx` file type, so projects open from
 Finder/Explorer/file managers. On Windows and Linux a second launch with a
 `.celtx` file opens it in the running instance.
 
+### Build dependencies
+
+| Package | Version | Notes |
+|---|---|---|
+| `electron` | 33.2.1 | Its install script (which downloads Electron) is approved in `allowScripts` in `package.json`, as npm 11 requires |
+| `electron-builder` | 26.18.0 | Upgraded from 25.1.8 so Windows builds work without administrator rights; see [Building for Windows](#building-for-windows) |
+
+After pulling a change to `package-lock.json`, run `npm ci` to install
+exactly the locked versions. If `node_modules` still holds an older
+electron-builder, builds use it and the `toolsets` setting has no effect.
+
+electron-builder 26 brings in `electron-winstaller` (for Squirrel.Windows
+installers, which Cymrx doesn't build). `npm install` warns that its install
+script isn't covered by `allowScripts`; the warning is harmless and the
+script isn't needed.
+
 ### Building for macOS
 
 You need a Mac. Builds have been made and tested with Node 24 and npm 11 on
@@ -83,9 +99,6 @@ Things to know:
 - **Quit Cymrx before rebuilding.** If a copy is running from `dist/`,
   rebuilding replaces its files underneath it and its next window can show
   garbage (for example, the app's own source code as text).
-- **npm warning.** `npm install` may warn that Electron's install script is
-  not approved. The build still works; `npm install-scripts approve electron`
-  silences it.
 - **Separate builds, not universal.** The Apple Silicon and Intel apps are
   separate downloads. electron-builder can make one universal app with
   `--universal` instead of `--arm64 --x64`; that has not been tested here.
