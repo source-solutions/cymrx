@@ -1,0 +1,157 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ *
+ * Script page layout. Geometry follows standard US screenplay format:
+ * 12pt Courier (10 characters per inch, 6 lines per inch) on 8.5x11in
+ * paper with a 1.5in left and 1in right margin. Element indents below are
+ * measured from the left text edge (1.5in from the paper edge).
+ */
+
+.script-desk { background: var(--desk); min-height: 100%; padding: 28px 0 80px; }
+
+.script-page {
+  --in: 96px;             /* CSS inch */
+  --line: calc(var(--in) / 6);
+  width: calc(var(--in) * 8.5);
+  margin: 0 auto;
+  background: var(--page); color: var(--page-ink);
+  box-shadow: 0 1px 3px rgba(0,0,0,.2);
+  padding: var(--in) var(--in) var(--in) calc(var(--in) * 1.5);
+  font: 12pt/var(--line) "Courier Prime", "Courier New", Courier, monospace;
+  min-height: calc(var(--in) * 11);
+  outline: none; caret-color: #000;
+  position: relative;
+  counter-reset: scene;
+  /* page-break guides are painted here by the paginator */
+  background-image: var(--page-guides, none);
+}
+.script-page p {
+  margin: 0 0 var(--line) 0; padding: 0;
+  min-height: var(--line);
+  white-space: pre-wrap; word-wrap: break-word;
+}
+
+/* ---- film / shared elements ---- */
+.script-page p.sceneheading { text-transform: uppercase; margin-top: var(--line); position: relative; }
+.script-page p.sceneheading:first-child { margin-top: 0; }
+.script-page p.action { }
+.script-page p.character {
+  text-transform: uppercase; margin-left: calc(var(--in) * 2); margin-bottom: 0;
+}
+.script-page p.parenthetical {
+  margin-left: calc(var(--in) * 1.5); margin-right: calc(var(--in) * 2); margin-bottom: 0;
+  text-indent: -1ch; padding-left: 1ch;
+}
+.script-page p.dialog {
+  margin-left: calc(var(--in) * 1); margin-right: calc(var(--in) * 1.5); margin-bottom: 0;
+}
+.script-page p.dialog + p:not(.parenthetical):not(.dialog),
+.script-page p.parenthetical + p:not(.dialog):not(.parenthetical) { margin-top: var(--line); }
+.script-page p.transition { text-transform: uppercase; text-align: right; }
+.script-page p.shot { text-transform: uppercase; }
+.script-page p.text { }
+.script-page p.act { text-transform: uppercase; text-align: center; text-decoration: underline; margin-top: calc(var(--line) * 2); }
+
+/* Scene numbers (attribute set by the scene numbering tool) */
+.script-page p.sceneheading[scenestr]::before,
+.script-page p.sceneheading[scenestr]::after {
+  content: attr(scenestr); position: absolute; top: 0;
+}
+.script-page p.sceneheading[scenestr]::before { left: calc(var(--in) * -0.75); }
+.script-page p.sceneheading[scenestr]::after { right: calc(var(--in) * -0.6); }
+.script-page.hide-left-numbers p.sceneheading::before,
+.script-page.hide-right-numbers p.sceneheading::after { display: none; }
+
+/* Omitted scenes */
+.script-page p.sceneheading[omit="true"] { color: #888; }
+
+/* ---- stage play ---- */
+.script-page.mode-theatre p.sceneheading { text-align: center; }
+.script-page.mode-theatre p.action { margin-left: calc(var(--in) * 2.5); margin-right: 0; }
+.script-page.mode-theatre p.character { margin-left: calc(var(--in) * 2.5); }
+.script-page.mode-theatre p.dialog { margin-left: calc(var(--in) * 1); margin-right: calc(var(--in) * 0.5); }
+
+/* ---- audio play ---- */
+.script-page.mode-radio p.action { font-style: italic; }
+.script-page.mode-radio p.sound,
+.script-page.mode-radio p.voice,
+.script-page.mode-radio p.music { text-transform: uppercase; text-decoration: underline; margin-left: calc(var(--in) * 1); }
+.script-page.mode-radio p.character { margin-left: 0; }
+.script-page.mode-radio p.dialog { margin-left: calc(var(--in) * 1.5); margin-right: 0; margin-top: calc(var(--line) * -1); }
+.script-page.mode-radio p.parenthetical { margin-left: calc(var(--in) * 1.5); }
+
+/* ---- audio-visual: two columns emulated with indents ---- */
+.script-page.mode-av p.shot { width: 45%; }
+.script-page.mode-av p.character,
+.script-page.mode-av p.dialog,
+.script-page.mode-av p.parenthetical { margin-left: 52%; margin-right: 0; }
+
+/* ---- comic ---- */
+.script-page.mode-comic p.sceneheading { text-decoration: underline; font-weight: bold; }
+.script-page.mode-comic p.shot { font-weight: bold; }
+.script-page.mode-comic p.caption { margin-left: calc(var(--in) * 0.5); }
+.script-page.mode-comic p.character { margin-left: calc(var(--in) * 0.5); }
+.script-page.mode-comic p.parenthetical { margin-left: calc(var(--in) * 1.5); }
+.script-page.mode-comic p.dialog { margin-left: calc(var(--in) * 1); }
+
+/* ---- inline annotations stored in scripts ---- */
+.script-page span.note {
+  display: inline-block; width: 12px; height: 12px; border-radius: 2px;
+  background: #f5e66a; vertical-align: super; margin: 0 2px; cursor: pointer;
+  user-select: all;
+}
+.script-page span.media {
+  display: inline-block; width: 12px; height: 12px; background: #8fb7e0;
+  vertical-align: super; margin: 0 2px; border-radius: 2px;
+}
+/* Breakdown-tagged text (catalog items); colours by department */
+.script-page.show-tags span[class]:not(.note):not(.media) { border-bottom: 2px solid #c44; }
+
+/* Current element highlight */
+.script-page p[data-current] { background: rgba(47,111,98,.06); }
+
+/* Revision marks */
+.script-page span[revision] { background: rgba(255, 200, 0, .25); }
+.script-page.hide-revisions span[revision] { background: none; }
+
+/* Page guides overlay */
+.page-break-marker {
+  position: absolute; left: 0; right: 0; height: 0;
+  border-top: 1px dashed #bbb; pointer-events: none;
+}
+.page-break-marker span {
+  position: absolute; right: calc(var(--in) * 0.5); top: 2px;
+  font: 11px/1 -apple-system, sans-serif; color: #999;
+}
+
+/* ---- printing ---- */
+@media print {
+  .script-desk { background: none; padding: 0; }
+  .script-page {
+    --in: 1in;
+    width: auto; min-height: 0; padding: 0; margin: 0; box-shadow: none;
+    background: none;
+  }
+  .page-break-marker { display: none; }
+  .script-page p[data-current] { background: none; }
+  .script-page span.note, .script-page span.media { display: none; }
+  .script-page span[revision] { background: none; }
+  .script-page p { orphans: 2; widows: 2; }
+  .script-page p.sceneheading, .script-page p.character, .script-page p.parenthetical {
+    break-after: avoid; page-break-after: avoid;
+  }
+  .title-page { break-after: page; page-break-after: always; }
+}
+
+/* ---- title page (printing and preview) ---- */
+.title-page {
+  display: none; font: 12pt/1.2 "Courier Prime", "Courier New", Courier, monospace;
+  height: 9in; position: relative; color: #000;
+}
+@media print { .title-page.enabled { display: block; } }
+.title-page .tp-title { position: absolute; top: 3in; left: 0; right: 0; text-align: center; text-transform: uppercase; text-decoration: underline; }
+.title-page .tp-byline { position: absolute; top: 3.6in; left: 0; right: 0; text-align: center; white-space: pre-wrap; }
+.title-page .tp-source { position: absolute; top: 4.6in; left: 0; right: 0; text-align: center; white-space: pre-wrap; }
+.title-page .tp-contact { position: absolute; bottom: 0; left: 0; white-space: pre-wrap; }
+.title-page .tp-rights { position: absolute; bottom: 0; right: 0; white-space: pre-wrap; text-align: right; }

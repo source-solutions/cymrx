@@ -1,0 +1,20 @@
+{
+  "name": "cymrx",
+  "productName": "Cymrx",
+  "version": "0.1.0",
+  "description": "A modern desktop screenwriting and pre-production suite, derived from the Celtx 2.9.7 open-source code (MPL 2.0).",
+  "main": "src/main/main.js",
+  "license": "MPL-2.0",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "^0.8.10",
+    "electron": "^33.2.1"
+  }
+}

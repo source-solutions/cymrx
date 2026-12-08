@@ -1,0 +1,701 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ *
+ * Cymrx renderer: project window controller.
+ */
+import { Project, DOCTYPES, DOCTYPE_BY_ID } from './project.js';
+import { MODES, DOCTYPE_MODE, elementLabel } from './formats.js';
+import { ScriptEditor } from './editors/script-editor.js';
+import { parseFountain, toFountain } from './importer.js';
+
+const api = window.cymrx;
+const $ = (sel) => document.querySelector(sel);
+const parseXML = (t) => new DOMParser().parseFromString(t, 'application/xml');
+
+/** Labels for entities used by template/sample project.rdf files. */
+const ENTITIES = {
+  'project.film.label': 'Film Project', 'project.theatre.label': 'Theatre Project',
+  'project.av.label': 'Audio-Visual Project', 'project.audio.label': 'Audio Play Project',
+  'project.storyboard.label': 'Storyboard Project', 'project.comic.label': 'Comic Book Project',
+  'project.text.label': 'Novel Project', 'filmScript.label': 'Screenplay', 'stageplay.label': 'Stage Play',
+  'avScript.label': 'A/V Script', 'audioplay.label': 'Audio Play', 'comicBook.label': 'Comic Book',
+  'storyboard.label': 'Storyboard', 'shotSetup.label': 'Shot Setup', 'novel.label': 'Text',
+  'outline.label': 'Outline', 'masterCatalog.label': 'Master Catalog', 'catalog.label': 'Catalog',
+  'schedule.label': 'Schedule', 'calendar.label': 'Calendar', 'charOutline.label': 'Character Outline',
+};
+
+const GLYPH = {
+  folder: '▸', ScriptDocument: '✎', TheatreDocument: '✎', AVDocument: '✎', RadioDocument: '✎',
+  ComicDocument: '✎', TextDocument: '¶', OutlineDocument: '≡', CharacterOutlineDocument: '☺',
+  StoryboardDocument2: '▦', SingleShotDocument: '◩', ScheduleDocument: '▤', CalendarDocument: '▦',
+  ScriptReportDocument: '▧', CatalogDocument: '☰', BookmarkDocument: '↗', ExternalDocument: '⎘',
+};
+
+/** New-project templates, built programmatically. */
+const TEMPLATES = [
+  { id: 'film', name: 'Film', desc: 'Screenplay', glyph: '🎬', docs: [['ScriptDocument', 'Screenplay']] },
+  { id: 'theatre', name: 'Theatre', desc: 'Stage play', glyph: '🎭', docs: [['TheatreDocument', 'Stage Play']] },
+  { id: 'av', name: 'Audio-Visual', desc: 'Documentary, commercials', glyph: '📺', docs: [['AVDocument', 'A/V Script']] },
+  { id: 'radio', name: 'Audio Play', desc: 'Radio drama, podcast', glyph: '🎙', docs: [['RadioDocument', 'Audio Play']] },
+  { id: 'comic', name: 'Comic Book', desc: 'Pages and panels', glyph: '💬', docs: [['ComicDocument', 'Comic Book']] },
+  { id: 'storyboard', name: 'Storyboard', desc: 'Visual sequences', glyph: '▦', docs: [['StoryboardDocument2', 'Storyboard']] },
+  { id: 'text', name: 'Novel', desc: 'Prose writing', glyph: '📖', docs: [['TextDocument', 'Manuscript']] },
+];
+
+class App {
+  constructor() {
+    this.project = null;
+    this.editors = new Map(); // res -> {editor, host, tab}
+    this.active = null;
+    this.selected = null;
+    document.body.classList.toggle('not-mac', api.platform !== 'darwin');
+    this.bind();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Startup                                                              */
+  /* ------------------------------------------------------------------ */
+
+  async start() {
+    const open = new URLSearchParams(location.search).get('open');
+    this.renderTemplates($('#template-grid'), (t) => this.newProject(t));
+    if (open) await this.openProject(open);
+    else this.showStart(true);
+  }
+
+  showStart(show) { $('#start-screen').hidden = !show; }
+
+  renderTemplates(grid, onPick) {
+    grid.replaceChildren(...TEMPLATES.map((t) => {
+      const b = document.createElement('button');
+      b.className = 'template';
+      b.innerHTML = '<span class="t-glyph"></span><span class="t-name"></span><span class="t-desc"></span>';
+      b.querySelector('.t-glyph').textContent = t.glyph;
+      b.querySelector('.t-name').textContent = t.name;
+      b.querySelector('.t-desc').textContent = t.desc;
+      b.addEventListener('click', () => onPick(t));
+      return b;
+    }));
+  }
+
+  bind() {
+    api.onMenu((cmd, ...args) => this.command(cmd, ...args));
+    api.onRequestClose(() => this.confirmDiscard());
+    $('#btn-save').addEventListener('click', () => this.save());
+    $('#btn-add-doc').addEventListener('click', () => this.addDocumentDialog());
+    $('#btn-add-folder').addEventListener('click', () => this.addFolder());
+    $('#btn-delete-doc').addEventListener('click', () => this.deleteSelected());
+    $('#start-open').addEventListener('click', () => this.openDialog());
+    $('#project-title').addEventListener('dblclick', () => this.renameProject());
+    const tree = $('#tree');
+    tree.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && this.selected) { e.preventDefault(); this.renameItem(this.selected); }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && this.selected) { e.preventDefault(); this.deleteSelected(); }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const items = [...tree.querySelectorAll('li')];
+        const i = items.findIndex((li) => li.dataset.res === this.selected);
+        const n = items[Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+        if (n) this.select(n.dataset.res);
+      }
+    });
+  }
+
+  async command(cmd, ...args) {
+    const ed = this.active?.editor;
+    switch (cmd) {
+      case 'new-project': return this.newProjectFromMenu();
+      case 'open-project': return this.openDialog();
+      case 'save': return this.save();
+      case 'save-as': return this.save(true);
+      case 'add-document': return this.addDocumentDialog();
+      case 'add-folder': return this.addFolder();
+      case 'close-tab': return this.active && this.closeTab(this.active.res);
+      case 'undo': return ed?.undo ? ed.undo() : document.execCommand('undo');
+      case 'redo': return ed?.redo ? ed.redo() : document.execCommand('redo');
+      case 'format': return ed instanceof ScriptEditor && ed.setFormatByIndex(args[0]);
+      case 'scene-numbers': return ed instanceof ScriptEditor && this.sceneNumbersDialog(ed);
+      case 'title-page': return ed instanceof ScriptEditor && this.titlePageDialog(ed);
+      case 'print': return this.exportPDF();
+      case 'import': return this.importScript();
+      case 'export': return this.exportScript();
+      case 'find': return this.findDialog();
+      case 'toggle-library': return document.body.classList.toggle('hide-library');
+      case 'about': return this.toast('Cymrx — derived from the Celtx 2.9.7 source code (MPL 2.0).', 4000);
+      default: return this.toast(`“${cmd}” is not available yet.`);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Projects                                                             */
+  /* ------------------------------------------------------------------ */
+
+  async newProjectFromMenu() {
+    if (this.project && !(await this.confirmDiscard())) return;
+    this.closeProject();
+    this.showStart(true);
+  }
+
+  async newProject(t) {
+    const workdir = await api.project.createWorkdir();
+    const p = Project.createEmpty({ workdir, path: null }, `Untitled ${t.name} Project`);
+    for (const [type, title] of t.docs) p.addDocument(type, title);
+    p.dirty = false;
+    this.setProject(p);
+    const first = p.tree().find((n) => n.res !== p.masterCatalog);
+    if (first) this.openDocument(first.res);
+  }
+
+  async openDialog() {
+    if (this.project && !(await this.confirmDiscard())) return;
+    const file = await api.dialogs.openProject();
+    if (file) await this.openProject(file);
+  }
+
+  async openProject(file) {
+    try {
+      const r = await api.project.open(file);
+      const p = Project.parse(r.projectRdf, parseXML, { workdir: r.workdir, path: file }, ENTITIES);
+      p.dirty = false;
+      this.closeProject();
+      this.setProject(p);
+      const firstScript = p.scripts()[0] || p.tree().find((n) => !n.folder && n.res !== p.masterCatalog)?.res;
+      if (firstScript) this.openDocument(firstScript);
+    } catch (e) {
+      console.error(e);
+      await api.dialogs.confirm({ type: 'error', message: 'Could not open the project.', detail: String(e.message || e), buttons: ['OK'], cancelId: 0 });
+      if (!this.project) this.showStart(true);
+    }
+  }
+
+  setProject(p) {
+    this.project = p;
+    p.onChange(() => { this.renderTree(); this.renderTitle(); });
+    this.showStart(false);
+    this.renderTree();
+    this.renderTitle();
+  }
+
+  closeProject() {
+    for (const res of [...this.editors.keys()]) this.closeTab(res, true);
+    this.project = null;
+    this.selected = null;
+    $('#tree').replaceChildren();
+    $('#scene-nav').replaceChildren();
+    this.renderTitle();
+  }
+
+  isDirty() {
+    if (!this.project) return false;
+    return this.project.dirty || [...this.editors.values()].some((e) => e.editor.dirty);
+  }
+
+  async confirmDiscard() {
+    if (!this.isDirty()) return true;
+    const r = await api.dialogs.confirm({
+      message: `Save changes to “${this.project.title}”?`,
+      detail: 'Your changes will be lost if you don’t save them.',
+      buttons: ['Save', 'Don’t Save', 'Cancel'], cancelId: 2,
+    });
+    if (r === 2) return false;
+    if (r === 0) return this.save();
+    return true;
+  }
+
+  async save(saveAs = false) {
+    const p = this.project;
+    if (!p) return false;
+    let file = p.path;
+    if (!file || saveAs) {
+      file = await api.dialogs.saveProject(`${p.title}.celtx`);
+      if (!file) return false;
+    }
+    try {
+      for (const { editor } of this.editors.values()) if (editor.dirty && editor.save) await editor.save();
+      await api.project.writeText(p.workdir, 'project.rdf', p.serialize());
+      await api.project.save(p.workdir, file);
+      p.path = file;
+      p.dirty = false;
+      for (const e of this.editors.values()) e.tab.classList.remove('dirty');
+      this.renderTitle();
+      this.toast('Saved');
+      return true;
+    } catch (e) {
+      console.error(e);
+      await api.dialogs.confirm({ type: 'error', message: 'The project could not be saved.', detail: String(e.message || e), buttons: ['OK'], cancelId: 0 });
+      return false;
+    }
+  }
+
+  renderTitle() {
+    const t = $('#project-title');
+    t.textContent = this.project ? this.project.title : '';
+    t.classList.toggle('dirty', this.isDirty());
+    document.title = this.project ? `${this.project.title} — Cymrx` : 'Cymrx';
+  }
+
+  async renameProject() {
+    if (!this.project) return;
+    const v = await this.prompt('Rename Project', 'Title', this.project.title);
+    if (v) this.project.title = v;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Library tree                                                         */
+  /* ------------------------------------------------------------------ */
+
+  renderTree() {
+    const p = this.project;
+    const ul = $('#tree');
+    if (!p) { ul.replaceChildren(); return; }
+    ul.replaceChildren(...p.tree().map((n) => {
+      const li = document.createElement('li');
+      li.dataset.res = n.res;
+      li.style.paddingLeft = `${8 + n.depth * 16}px`;
+      li.draggable = n.res !== p.masterCatalog;
+      const type = n.folder ? 'folder' : p.doctype(n.res);
+      li.innerHTML = '<span class="glyph"></span><span class="name"></span>';
+      li.querySelector('.glyph').textContent = GLYPH[type] || '•';
+      li.querySelector('.name').textContent = p.docTitle(n.res);
+      li.title = n.folder ? 'Folder' : (DOCTYPE_BY_ID[type]?.title || type);
+      if (n.res === this.selected) li.classList.add('selected');
+      li.addEventListener('click', () => this.select(n.res));
+      li.addEventListener('dblclick', () => (n.folder ? this.renameItem(n.res) : this.openDocument(n.res)));
+      this.bindDrag(li, n);
+      return li;
+    }));
+  }
+
+  bindDrag(li, n) {
+    const p = this.project;
+    li.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/x-cymrx-res', n.res); e.dataTransfer.effectAllowed = 'move'; });
+    li.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer.types.includes('text/x-cymrx-res')) return;
+      e.preventDefault();
+      const into = n.folder && e.offsetY > li.offsetHeight * 0.3;
+      li.classList.toggle('drop-into', into);
+      li.classList.toggle('drop-before', !into);
+    });
+    li.addEventListener('dragleave', () => li.classList.remove('drop-into', 'drop-before'));
+    li.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const into = li.classList.contains('drop-into');
+      li.classList.remove('drop-into', 'drop-before');
+      const src = e.dataTransfer.getData('text/x-cymrx-res');
+      if (!src || src === n.res) return;
+      if (into) p.move(src, n.res, -1);
+      else {
+        const siblings = p.children(n.parent).filter((x) => x !== src);
+        p.move(src, n.parent, Math.max(1, siblings.indexOf(n.res)));
+      }
+    });
+  }
+
+  select(res) {
+    this.selected = res;
+    for (const li of $('#tree').children) li.classList.toggle('selected', li.dataset.res === res);
+  }
+
+  async renameItem(res) {
+    const v = await this.prompt('Rename', 'Title', this.project.docTitle(res));
+    if (v) {
+      this.project.setDocTitle(res, v);
+      const e = this.editors.get(res);
+      if (e) { e.tab.querySelector('.label').textContent = v; e.editor.renderTitlePage?.(); e.editor.markDirty?.(); }
+    }
+  }
+
+  targetFolder() {
+    const p = this.project;
+    if (this.selected && p.isFolder(this.selected)) return this.selected;
+    if (this.selected) return p.parentOf(this.selected) || p.root;
+    return p.root;
+  }
+
+  async addFolder() {
+    if (!this.project) return;
+    const v = await this.prompt('Add Folder', 'Name', 'New Folder');
+    if (v) this.select(this.project.addFolder(v, this.targetFolder()));
+  }
+
+  async addDocumentDialog() {
+    if (!this.project) return;
+    const dlg = $('#dlg-add');
+    const grid = $('#add-grid');
+    let chosen = DOCTYPES[0];
+    const types = DOCTYPES.filter((d) => !['ScriptReportDocument', 'CatalogDocument', 'BookmarkDocument', 'ExternalDocument'].includes(d.id));
+    grid.replaceChildren(...types.map((d, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'template' + (i === 0 ? ' selected' : '');
+      b.innerHTML = '<span class="t-glyph"></span><span class="t-name"></span><span class="t-desc"></span>';
+      b.querySelector('.t-glyph').textContent = GLYPH[d.id] || '•';
+      b.querySelector('.t-name').textContent = d.title;
+      b.querySelector('.t-desc').textContent = d.group;
+      b.addEventListener('click', () => {
+        chosen = d;
+        grid.querySelectorAll('.template').forEach((x) => x.classList.toggle('selected', x === b));
+        $('#add-title').value = d.title;
+      });
+      return b;
+    }));
+    $('#add-title').value = chosen.title;
+    dlg.showModal();
+    const result = await new Promise((r) => dlg.addEventListener('close', () => r(dlg.returnValue), { once: true }));
+    const title = $('#add-title').value.trim();
+    if (result !== 'ok' || !title) return;
+    const res = this.project.addDocument(chosen.id, title, this.targetFolder());
+    this.select(res);
+    this.openDocument(res);
+  }
+
+  async deleteSelected() {
+    const p = this.project;
+    const res = this.selected;
+    if (!p || !res) return;
+    if (res === p.masterCatalog) return this.toast('The master catalog cannot be deleted.');
+    const r = await api.dialogs.confirm({
+      type: 'warning', message: `Delete “${p.docTitle(res)}”?`,
+      detail: p.isFolder(res) ? 'The folder and everything in it will be removed from the project.' : 'This item will be removed from the project.',
+      buttons: ['Delete', 'Cancel'],
+    });
+    if (r !== 0) return;
+    const doomed = [res, ...(p.isFolder(res) ? p.tree().filter((n) => this.isInside(n.res, res)).map((n) => n.res) : [])];
+    for (const d of doomed) if (this.editors.has(d)) this.closeTab(d, true);
+    const files = p.remove(res);
+    for (const f of files) await api.project.removeFile(p.workdir, f);
+    this.selected = null;
+  }
+
+  isInside(r, folder) {
+    const p = this.project;
+    let x = p.parentOf(r);
+    while (x) { if (x === folder) return true; x = p.parentOf(x); }
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Tabs and editors                                                     */
+  /* ------------------------------------------------------------------ */
+
+  async openDocument(res) {
+    const p = this.project;
+    if (this.editors.has(res)) return this.activate(res);
+    if (p.isFolder(res)) return;
+    const type = p.doctype(res);
+    let editor;
+    if (DOCTYPE_MODE[type]) editor = new ScriptEditor({ app: this, project: p, res, mode: DOCTYPE_MODE[type] });
+    else editor = new PlaceholderEditor(p, res, type);
+
+    const host = document.createElement('div');
+    host.className = 'editor-host';
+    host.append(editor.el);
+    $('#editors').append(host);
+
+    const tab = document.createElement('div');
+    tab.className = 'tab';
+    tab.setAttribute('role', 'tab');
+    tab.innerHTML = '<span class="label"></span><button class="close" title="Close">×</button>';
+    tab.querySelector('.label').textContent = p.docTitle(res);
+    tab.addEventListener('mousedown', (e) => { if (!e.target.closest('.close')) this.activate(res); });
+    tab.querySelector('.close').addEventListener('click', () => this.closeTab(res));
+    $('#tabs').append(tab);
+
+    this.editors.set(res, { res, editor, host, tab });
+    try {
+      await editor.load();
+    } catch (e) {
+      console.error(e);
+      this.toast(`Could not load “${p.docTitle(res)}”: ${e.message}`, 5000);
+    }
+    this.activate(res);
+  }
+
+  activate(res) {
+    const entry = this.editors.get(res);
+    if (!entry) return;
+    for (const e of this.editors.values()) {
+      e.host.hidden = e !== entry;
+      e.tab.classList.toggle('active', e === entry);
+    }
+    this.active = entry;
+    this.select(res);
+    this.renderToolbar();
+    this.renderSceneNav();
+    requestAnimationFrame(() => { entry.editor.focus?.(); entry.editor.paginate?.(); });
+  }
+
+  async closeTab(res, force = false) {
+    const entry = this.editors.get(res);
+    if (!entry) return;
+    if (!force && entry.editor.dirty && entry.editor.save) {
+      // Keep unsaved edits in the working copy; the project save writes them.
+      await entry.editor.save();
+      this.project.dirty = true;
+      this.renderTitle();
+    }
+    entry.editor.destroy?.();
+    entry.host.remove();
+    entry.tab.remove();
+    this.editors.delete(res);
+    if (this.active === entry) {
+      this.active = null;
+      const next = [...this.editors.keys()].pop();
+      if (next) this.activate(next);
+      else { this.renderToolbar(); this.renderSceneNav(); }
+    }
+  }
+
+  /* Editor callbacks */
+  onEditorDirty(editor) {
+    for (const e of this.editors.values()) if (e.editor === editor) e.tab.classList.add('dirty');
+    this.renderTitle();
+  }
+
+  onScriptStructureChanged(editor) {
+    if (this.active?.editor === editor) { this.renderSceneNav(); this.renderStats(); }
+  }
+
+  onElementChanged(editor, cls) {
+    if (this.active?.editor !== editor) return;
+    const sel = $('#element-select');
+    if (sel && cls) sel.value = cls;
+    const p = editor.currentParagraph?.();
+    let heading = p;
+    while (heading && !heading.classList?.contains('sceneheading')) heading = heading.previousElementSibling;
+    for (const li of $('#scene-nav').children) li.classList.toggle('current', li._el === heading);
+  }
+
+  renderToolbar() {
+    const bar = $('#editor-toolbar');
+    bar.replaceChildren();
+    const ed = this.active?.editor;
+    if (!(ed instanceof ScriptEditor)) return;
+    const sel = document.createElement('select');
+    sel.id = 'element-select';
+    sel.title = 'Element (⌘1–⌘9)';
+    for (const [i, [cls, label]] of MODES[ed.mode].elements.entries()) {
+      const o = document.createElement('option');
+      o.value = cls;
+      o.textContent = `${label}   ⌘${i + 1}`;
+      sel.append(o);
+    }
+    sel.addEventListener('change', () => { ed.setFormat(sel.value); ed.focus(); });
+    const mk = (label, fn, title) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = title || label;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const grow = document.createElement('span'); grow.className = 'grow';
+    const stat = document.createElement('span'); stat.className = 'stat'; stat.id = 'script-stats';
+    bar.append(sel,
+      mk('Title Page', () => this.titlePageDialog(ed)),
+      mk('Scene Numbers', () => this.sceneNumbersDialog(ed)),
+      mk('Export PDF', () => this.exportPDF()),
+      grow, stat);
+    this.renderStats();
+  }
+
+  renderStats() {
+    const ed = this.active?.editor;
+    const el = $('#script-stats');
+    if (!el || !(ed instanceof ScriptEditor)) return;
+    const s = ed.stats();
+    el.textContent = `${MODES[ed.mode].name} · ${s.pages} page${s.pages === 1 ? '' : 's'} · ${s.scenes} scene${s.scenes === 1 ? '' : 's'} · ${s.words} words`;
+  }
+
+  renderSceneNav() {
+    const ol = $('#scene-nav');
+    const ed = this.active?.editor;
+    if (!(ed instanceof ScriptEditor)) { ol.replaceChildren(); return; }
+    ol.replaceChildren(...ed.scenes().map((s) => {
+      const li = document.createElement('li');
+      li.textContent = s.title;
+      li.title = s.title;
+      li._el = s.el;
+      li.addEventListener('click', () => ed.goTo(s.el));
+      return li;
+    }));
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Script dialogs                                                       */
+  /* ------------------------------------------------------------------ */
+
+  async titlePageDialog(ed) {
+    const fields = [
+      ['title', 'Title', this.project.docTitle(ed.res)],
+      ['CX.byline', 'Credit / byline', ed.meta['CX.byline'] || ''],
+      ['Author', 'Author', ed.meta.Author || ''],
+      ['DC.source', 'Based on', ed.meta['DC.source'] || ''],
+      ['CX.contact', 'Contact', ed.meta['CX.contact'] || ''],
+      ['DC.rights', 'Copyright', ed.meta['DC.rights'] || ''],
+    ];
+    const values = await this.formDialog('Title Page', fields);
+    if (!values) return;
+    if (values.title && values.title !== this.project.docTitle(ed.res)) {
+      this.project.setDocTitle(ed.res, values.title);
+      this.active.tab.querySelector('.label').textContent = values.title;
+    }
+    for (const [k] of fields.slice(1)) if (values[k] !== (ed.meta[k] || '')) ed.setMeta(k, values[k]);
+    ed.renderTitlePage();
+  }
+
+  async sceneNumbersDialog(ed) {
+    const values = await this.formDialog('Scene Numbering', [
+      ['where', 'Show numbers', ed.meta['CX.sceneNumbering'] || 'none', ['none', 'left', 'right', 'both']],
+    ]);
+    if (values) ed.numberScenes(values.where);
+  }
+
+  async findDialog() {
+    const ed = this.active?.editor;
+    if (!(ed instanceof ScriptEditor)) return;
+    const v = await this.formDialog('Find and Replace', [['find', 'Find', ''], ['replace', 'Replace with (optional)', '']]);
+    if (!v || !v.find) return;
+    if (v.replace) this.toast(`Replaced ${ed.find(v.find, { replace: v.replace, all: true })} occurrence(s).`);
+    else if (!ed.find(v.find)) this.toast('Not found.');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Import / export / print                                              */
+  /* ------------------------------------------------------------------ */
+
+  async exportPDF() {
+    const ed = this.active?.editor;
+    if (!(ed instanceof ScriptEditor)) return this.toast('Open a script to export it as PDF.');
+    const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
+    if (!file) return;
+    await api.printToPDF(file, {
+      pageSize: 'Letter',
+      margins: { top: 1, bottom: 0.5, left: 1.5, right: 1 },
+      displayHeaderFooter: true,
+      headerTemplate: '<div style="width:100%;font:12pt Courier,monospace;text-align:right;padding-right:1in;margin-top:0.5in"><span class="pageNumber"></span>.</div>',
+      footerTemplate: '<div></div>',
+      printBackground: false,
+    });
+    this.toast('PDF exported');
+  }
+
+  async importScript() {
+    if (!this.project) return;
+    const file = await api.dialogs.openFile([{ name: 'Fountain / Text', extensions: ['fountain', 'spmd', 'txt'] }]);
+    if (!file) return;
+    const text = await api.files.readText(file);
+    const { meta, elements } = parseFountain(text, 'film');
+    const name = file.split(/[\\/]/).pop().replace(/\.\w+$/, '');
+    const res = this.project.addDocument('ScriptDocument', meta.title || name, this.targetFolder());
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>');
+    const metas = [['CX.byline', meta.credit && meta.author ? `${meta.credit}\n${meta.author}` : meta.author], ['Author', meta.author],
+      ['DC.source', meta.source], ['CX.contact', meta.contact], ['DC.rights', meta.copyright]]
+      .filter(([, v]) => v).map(([k, v]) => `<meta name="${k}" content="${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`).join('');
+    const html = `<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">${metas}</head><body>`
+      + elements.map((e) => `<p class="${e.cls}">${esc(e.text) || '<br>'}</p>`).join('') + '</body></html>';
+    await api.project.writeText(this.project.workdir, this.project.localFile(res), html);
+    this.openDocument(res);
+    this.toast(`Imported ${elements.length} elements`);
+  }
+
+  async exportScript() {
+    const ed = this.active?.editor;
+    if (!(ed instanceof ScriptEditor)) return this.toast('Open a script to export it.');
+    const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.fountain`, [
+      { name: 'Fountain', extensions: ['fountain'] }, { name: 'Plain Text', extensions: ['txt'] }]);
+    if (!file) return;
+    const paras = [...ed.page.querySelectorAll(':scope > p')].map((p) => ({
+      cls: p.className, text: p.innerText.replace(/\n$/, ''),
+    }));
+    const text = toFountain(paras, {
+      title: this.project.docTitle(ed.res), author: ed.meta.Author, source: ed.meta['DC.source'],
+      contact: ed.meta['CX.contact'], rights: ed.meta['DC.rights'],
+    });
+    await api.files.writeText(file, text);
+    this.toast('Exported');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Small UI helpers                                                     */
+  /* ------------------------------------------------------------------ */
+
+  async prompt(title, label, value) {
+    const dlg = $('#dlg-prompt');
+    $('#prompt-title').textContent = title;
+    $('#prompt-label').textContent = label;
+    const input = $('#prompt-input');
+    input.value = value || '';
+    dlg.showModal();
+    input.select();
+    const r = await new Promise((res) => dlg.addEventListener('close', () => res(dlg.returnValue), { once: true }));
+    return r === 'ok' ? input.value.trim() : null;
+  }
+
+  /** fields: [key, label, value, options?] → {key: value} or null */
+  async formDialog(title, fields) {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg';
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const h = document.createElement('h2'); h.textContent = title; form.append(h);
+    const inputs = {};
+    for (const [key, label, value, options] of fields) {
+      const l = document.createElement('label');
+      l.style.marginBottom = '8px';
+      const span = document.createElement('span'); span.textContent = label; span.style.minWidth = '130px';
+      let input;
+      if (options) {
+        input = document.createElement('select');
+        for (const o of options) { const op = document.createElement('option'); op.value = o; op.textContent = o; input.append(op); }
+      } else if (/contact|source|byline/i.test(key)) {
+        input = document.createElement('textarea'); input.rows = 2; input.style.flex = '1';
+      } else input = document.createElement('input');
+      input.value = value;
+      inputs[key] = input;
+      l.append(span, input);
+      form.append(l);
+    }
+    const menu = document.createElement('menu');
+    menu.innerHTML = '<button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">OK</button>';
+    form.append(menu);
+    dlg.append(form);
+    document.body.append(dlg);
+    dlg.showModal();
+    const r = await new Promise((res) => dlg.addEventListener('close', () => res(dlg.returnValue), { once: true }));
+    dlg.remove();
+    if (r !== 'ok') return null;
+    return Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]));
+  }
+
+  toast(msg, ms = 1800) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(this._toast);
+    this._toast = setTimeout(() => t.classList.remove('show'), ms);
+  }
+}
+
+/**
+ * Editors that have not been ported yet. The document's file is left
+ * untouched, so opening and saving a project never loses its content.
+ */
+class PlaceholderEditor {
+  constructor(project, res, type) {
+    this.dirty = false;
+    this.el = document.createElement('div');
+    this.el.className = 'placeholder';
+    const title = DOCTYPE_BY_ID[type]?.title || type || 'This item';
+    this.el.innerHTML = '<h2></h2><p></p>';
+    this.el.querySelector('h2').textContent = project.docTitle(res);
+    this.el.querySelector('p').textContent = `${title} editing is coming in a later Cymrx milestone. `
+      + 'Its content is preserved and will be saved unchanged with the project.';
+  }
+
+  async load() {}
+}
+
+const app = new App();
+window.addEventListener('DOMContentLoaded', () => app.start());
+export default app;
+export { elementLabel };
