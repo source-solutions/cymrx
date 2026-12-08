@@ -9,10 +9,12 @@
 import { MODES, nextElement, elementLabel } from '../formats.js';
 import { mintURI } from '../rdf.js';
 import { classifyLines } from '../importer.js';
+import { paginate as layoutPages, PAPER } from '../pagination.js';
+import { NS, res as rres, lit, mintURI as mint } from '../rdf.js';
 
+export const REVISION_COLOURS = ['White', 'Blue', 'Pink', 'Yellow', 'Green', 'Gold', 'Salmon', 'Cherry'];
 const ALLOWED_SPAN_ATTRS = new Set(['class', 'id', 'text', 'date', 'revision', 'token', 'ref', 'src', 'title']);
 const ALLOWED_P_ATTRS = new Set(['class', 'id', 'scenestr', 'omit', 'locked', 'dual', 'revision']);
-const PAGE_LINES = 54;
 
 export class ScriptEditor {
   constructor({ app, project, res, mode }) {
@@ -43,6 +45,10 @@ export class ScriptEditor {
     this.page.addEventListener('input', () => this.onInput());
     this.page.addEventListener('paste', (e) => this.onPaste(e));
     this.page.addEventListener('drop', (e) => e.preventDefault());
+    this.page.addEventListener('click', (e) => {
+      const note = e.target.closest?.('span.note');
+      if (note) this.app.editNote?.(this, note);
+    });
     this._selHandler = () => this.onSelectionChange();
     document.addEventListener('selectionchange', this._selHandler);
   }
@@ -65,6 +71,10 @@ export class ScriptEditor {
     for (const m of doc.head.querySelectorAll('meta[name]')) this.meta[m.getAttribute('name')] = m.getAttribute('content') || '';
     this.page.replaceChildren(...this.importBody(doc.body));
     this.ensureContent();
+    this.page.classList.toggle('paper-A4', this.paperKey === 'A4');
+    this.page.contentEditable = this.isLocked ? 'false' : 'true';
+    this.el.classList.toggle('locked', this.isLocked);
+    this.page.querySelectorAll('span.note').forEach((n) => { n.title = n.getAttribute('text') || ''; });
     this.applyMetaDisplay();
     this.renderTitlePage();
     this.snapshot(true);
@@ -130,6 +140,7 @@ export class ScriptEditor {
   }
 
   async save() {
+    this.syncScenes();
     let file = this.project.localFile(this.res);
     if (!file) {
       file = this.project.uniqueFileName('script', 'html');
@@ -176,14 +187,32 @@ export class ScriptEditor {
     t.classList.toggle('enabled', this.meta['CX.printTitlePage'] !== 'false');
   }
 
-  /** Number scene headings sequentially ("1", "2", …). */
-  numberScenes(where = 'both') {
+  /**
+   * Number scene headings. Locked headings keep their numbers; new scenes
+   * after a locked scene 12 become 12A, 12B, … (Hollywood style).
+   */
+  numberScenes(where = 'both', { lock = null } = {}) {
     this.snapshot();
-    let n = 0;
-    for (const p of this.page.querySelectorAll('p.sceneheading')) {
-      if (where === 'none') p.removeAttribute('scenestr');
-      else p.setAttribute('scenestr', String(++n));
+    const heads = [...this.page.querySelectorAll(':scope > p.sceneheading')];
+    if (lock === false) heads.forEach((h) => h.removeAttribute('locked'));
+    const anyLocked = heads.some((h) => h.getAttribute('locked') === 'true' && h.getAttribute('scenestr'));
+    if (where === 'none') heads.forEach((h) => { if (h.getAttribute('locked') !== 'true') h.removeAttribute('scenestr'); });
+    else if (!anyLocked) {
+      heads.forEach((h, i) => h.setAttribute('scenestr', String(i + 1)));
+    } else {
+      let base = '0';
+      let suffix = 0;
+      for (const h of heads) {
+        if (h.getAttribute('locked') === 'true' && h.getAttribute('scenestr')) {
+          base = h.getAttribute('scenestr');
+          suffix = 0;
+          continue;
+        }
+        suffix += 1;
+        h.setAttribute('scenestr', base === '0' ? `A${suffix > 1 ? suffix : ''}` : base + letterSuffix(suffix));
+      }
     }
+    if (lock === true) heads.forEach((h) => h.setAttribute('locked', 'true'));
     this.setMeta('CX.sceneNumbering', where);
     this.afterChange();
   }
@@ -356,7 +385,12 @@ export class ScriptEditor {
       clearTimeout(this._typingTimer);
       this._typingTimer = setTimeout(() => { this._typingTimer = null; }, 800);
     }
-    if (e.inputType === 'insertParagraph') { e.preventDefault(); this.handleEnter(); }
+    if (e.inputType === 'insertParagraph') { e.preventDefault(); this.handleEnter(); return; }
+    if (this.revisionNumber > 0 && e.inputType === 'insertText' && e.data && !e.isComposing) {
+      e.preventDefault();
+      this.insertRevisedText(e.data);
+      this.onInput();
+    }
     if (e.inputType === 'formatBold' || e.inputType === 'formatItalic' || e.inputType === 'formatUnderline') e.preventDefault();
   }
 
@@ -463,7 +497,8 @@ export class ScriptEditor {
     const sel = window.getSelection();
     if (!sel.isCollapsed) sel.deleteFromDocument();
     if (lines.length === 1) {
-      document.execCommand('insertText', false, lines[0]);
+      if (this.revisionNumber > 0) this.insertRevisedText(lines[0]);
+      else document.execCommand('insertText', false, lines[0]);
       this.afterChange();
       return;
     }
@@ -651,35 +686,67 @@ export class ScriptEditor {
     this.ac.show(list, rect);
   }
 
-  /** Draw page-break guides every 54 lines of content. */
+  /* ------------------------------------------------------------------ */
+  /* Pagination                                                           */
+  /* ------------------------------------------------------------------ */
+
+  get paperKey() {
+    const m = this.headHTML.match(/style\/\w+\/(USLetter|A4)\//);
+    return m ? m[1] : 'USLetter';
+  }
+
+  setPaper(key) {
+    if (!PAPER[key]) return;
+    const head = document.createElement('head');
+    head.innerHTML = this.headHTML;
+    const href = `chrome://celtx/content/style/${this.mode}/${key}/Normal.css`;
+    let link = [...head.querySelectorAll('link[rel="stylesheet"]')].find((l) => /\/style\//.test(l.getAttribute('href')));
+    if (!link) { link = document.createElement('link'); link.setAttribute('rel', 'stylesheet'); link.setAttribute('type', 'text/css'); head.append(link); }
+    link.setAttribute('href', href);
+    this.headHTML = head.innerHTML;
+    this.page.classList.toggle('paper-A4', key === 'A4');
+    this.markDirty();
+    this.afterChange();
+  }
+
+  /** Paragraph data for the paginator and reports. */
+  paragraphData() {
+    const rev = String(this.revisionNumber);
+    return Array.from(this.page.children).filter((n) => n.tagName === 'P').map((p, index) => ({
+      index,
+      cls: p.className || 'action',
+      text: paragraphText(p),
+      dual: p.getAttribute('dual') === 'true',
+      omit: p.getAttribute('omit') === 'true',
+      scenestr: p.getAttribute('scenestr'),
+      revised: this.revisionNumber > 0 && !!p.querySelector(`span[revision~="${rev}"]`),
+      el: p,
+    }));
+  }
+
+  layout() {
+    return layoutPages(this.paragraphData(), { mode: this.mode, paper: PAPER[this.paperKey] });
+  }
+
+  /** Draw page-break guides where the paginator breaks pages. */
   paginate() {
     this.page.querySelectorAll('.page-break-marker').forEach((m) => m.remove());
-    const paras = Array.from(this.page.children).filter((n) => n.tagName === 'P');
-    if (!paras.length) return;
-    const lineH = parseFloat(getComputedStyle(paras[0]).lineHeight) || 16;
-    const pageH = lineH * PAGE_LINES;
-    const top0 = paras[0].offsetTop;
-    let pageStart = top0;
-    let page = 1;
-    const markers = [];
-    for (const p of paras) {
-      const style = getComputedStyle(p);
-      const top = p.offsetTop - parseFloat(style.marginTop || 0);
-      const bottom = p.offsetTop + p.offsetHeight;
-      if (bottom - pageStart > pageH && top > pageStart) {
-        page += 1;
-        pageStart = top;
-        markers.push([top - lineH / 2, page]);
-      }
-    }
-    this.pageCount = page;
-    for (const [y, n] of markers) {
+    const data = this.paragraphData();
+    if (!data.length) return;
+    const { pages, breaks } = layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey] });
+    this.pageCount = pages.length;
+    this.lastLayout = { pages, breaks };
+    const lineH = parseFloat(getComputedStyle(data[0].el).lineHeight) || 16;
+    for (const br of breaks.slice(1)) {
+      const p = data[br.index]?.el;
+      if (!p) continue;
+      const y = br.line ? p.offsetTop + br.line * lineH : p.offsetTop - lineH / 2;
       const m = document.createElement('div');
       m.className = 'page-break-marker';
       m.contentEditable = 'false';
       m.style.top = `${y}px`;
       const label = document.createElement('span');
-      label.textContent = `${n}.`;
+      label.textContent = `${br.page}.`;
       m.append(label);
       this.page.append(m);
     }
@@ -688,6 +755,261 @@ export class ScriptEditor {
   stats() {
     const words = (this.page.innerText.match(/\S+/g) || []).length;
     return { pages: this.pageCount || 1, scenes: this.page.querySelectorAll('p.sceneheading').length, words };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Revisions                                                            */
+  /* ------------------------------------------------------------------ */
+
+  get revisionNumber() { return Number(this.meta?.['CX.revisionNumber']) || 0; }
+  get revisionColour() { return Number(this.meta?.['CX.revisionColour']) || 0; }
+  get revisionLabel() { return this.meta?.['CX.revisionLabel'] || ''; }
+  get isLocked() { return this.meta?.['CX.locked'] === 'true'; }
+
+  revisionAttr() { return `${this.revisionNumber} colour${this.revisionColour}`; }
+
+  /** Insert typed text, marking it with the current revision. */
+  insertRevisedText(text) {
+    const sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    if (!sel.isCollapsed) sel.deleteFromDocument();
+    const r = sel.getRangeAt(0);
+    const attr = this.revisionAttr();
+    let node = r.startContainer;
+    const span = (node.nodeType === 3 ? node.parentNode : node).closest?.('span[revision]');
+    if (span && span.getAttribute('revision') === attr && this.page.contains(span)) {
+      // Already inside a span for this revision: plain insert.
+      const t = document.createTextNode(text);
+      r.insertNode(t);
+      r.setStartAfter(t);
+    } else {
+      // Split out of any older revision span and add a new one.
+      const s = document.createElement('span');
+      s.setAttribute('revision', attr);
+      s.textContent = text;
+      if (span && this.page.contains(span)) {
+        const after = document.createRange();
+        after.setStart(r.startContainer, r.startOffset);
+        after.setEnd(span, span.childNodes.length);
+        const tail = after.extractContents();
+        span.after(s);
+        if (tail.textContent) {
+          const ts = span.cloneNode(false);
+          ts.append(tail);
+          s.after(ts);
+        }
+        if (!span.textContent) span.remove();
+      } else {
+        r.insertNode(s);
+      }
+      // Remove a placeholder <br> in an otherwise empty paragraph.
+      const p = s.closest('p');
+      if (p && p.lastChild?.nodeName === 'BR' && p.textContent === text) p.lastChild.remove();
+      r.setStart(s.firstChild, text.length);
+    }
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
+  /**
+   * Start a new revision: keep a copy of the current draft in the project,
+   * then bump the revision number. opts: {label, colour, lockScenes}
+   */
+  async createRevision({ label, colour, lockScenes }) {
+    const p = this.project;
+    const g = p.g;
+    // 1. Archive the current draft.
+    const file = p.uniqueFileName('revision', 'html');
+    await window.cymrx.project.writeText(p.workdir, file, this.serialize());
+    let seq = g.get(this.res, NS.CX + 'revisions')?.v;
+    if (!seq) { seq = g.makeSeq(); g.set(this.res, NS.CX + 'revisions', rres(seq)); }
+    const rev = mint();
+    g.set(rev, NS.DC + 'title', lit(this.revisionLabel || p.docTitle(this.res)));
+    g.set(rev, NS.CX + 'localFile', lit(file));
+    g.set(rev, NS.DC + 'date', lit(new Date().toISOString()));
+    g.setSeq(seq, [...g.seq(seq), rres(rev)]);
+    p.touch('props');
+    // 2. New revision settings.
+    this.snapshot();
+    const first = this.revisionNumber === 0;
+    if (lockScenes) {
+      if (!this.page.querySelector('p.sceneheading[scenestr]')) this.numberScenes(this.meta['CX.sceneNumbering'] && this.meta['CX.sceneNumbering'] !== 'none' ? this.meta['CX.sceneNumbering'] : 'right');
+      this.page.querySelectorAll('p.sceneheading').forEach((h) => h.setAttribute('locked', 'true'));
+    }
+    this.setMeta('CX.revisionNumber', String(this.revisionNumber + 1));
+    this.setMeta('CX.revisionLabel', label || `Revision ${this.revisionNumber}`);
+    this.setMeta('CX.revisionColour', String(colour ?? (this.revisionColour + 1) % 8));
+    this.setMeta('CX.revisionDate', new Date().toLocaleDateString());
+    if (this.isLocked) this.setLocked(false);
+    if (first && (!this.meta['CX.sceneNumbering'] || this.meta['CX.sceneNumbering'] === 'none')) this.numberScenes('right');
+    this.afterChange();
+  }
+
+  revisions() {
+    const g = this.project.g;
+    const seq = g.get(this.res, NS.CX + 'revisions')?.v;
+    return seq ? g.seq(seq).map((o) => ({ res: o.v, title: g.str(o.v, NS.DC + 'title'), file: g.str(o.v, NS.CX + 'localFile'), date: g.str(o.v, NS.DC + 'date') })) : [];
+  }
+
+  clearRevisionMarks() {
+    this.snapshot();
+    this.page.querySelectorAll('span[revision]').forEach((s) => s.replaceWith(...s.childNodes));
+    this.page.normalize();
+    this.afterChange();
+  }
+
+  setRevisionMarksVisible(show) {
+    this.page.classList.toggle('hide-revisions', !show);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Locking, dual dialogue, notes, omitted scenes                        */
+  /* ------------------------------------------------------------------ */
+
+  setLocked(locked) {
+    this.setMeta('CX.locked', locked ? 'true' : 'false');
+    this.page.contentEditable = locked ? 'false' : 'true';
+    this.el.classList.toggle('locked', locked);
+  }
+
+  toggleDual() {
+    const p = this.currentParagraph();
+    if (!p) return;
+    // Find the speech the caret is in, and the next speech.
+    let cue = p;
+    while (cue && cue.className !== 'character') {
+      if (!['dialog', 'parenthetical'].includes(cue.className)) return this.app.toast?.('Place the cursor in a character’s dialogue first.');
+      cue = cue.previousElementSibling;
+    }
+    if (!cue) return;
+    let other = cue.nextElementSibling;
+    while (other && ['dialog', 'parenthetical'].includes(other.className)) other = other.nextElementSibling;
+    if (!other || other.className !== 'character') {
+      // Maybe the caret speech is the second of a pair.
+      other = cue.previousElementSibling;
+      while (other && ['dialog', 'parenthetical'].includes(other.className)) other = other.previousElementSibling;
+      if (!other || other.className !== 'character') return this.app.toast?.('Dual dialogue needs two consecutive speeches.');
+    }
+    this.snapshot();
+    const on = cue.getAttribute('dual') !== 'true';
+    for (const c of [cue, other]) { if (on) c.setAttribute('dual', 'true'); else c.removeAttribute('dual'); }
+    this.afterChange();
+  }
+
+  insertNote(text) {
+    const p = this.currentParagraph();
+    if (!p) return;
+    this.snapshot();
+    const span = document.createElement('span');
+    span.className = 'note';
+    span.id = mintURI('');
+    span.setAttribute('text', text);
+    span.setAttribute('date', new Date().toLocaleString());
+    span.contentEditable = 'false';
+    span.title = text;
+    const sel = window.getSelection();
+    const r = sel.getRangeAt(0);
+    r.collapse(false);
+    r.insertNode(span);
+    r.setStartAfter(span);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    this.afterChange();
+  }
+
+  updateNote(span, text) {
+    this.snapshot();
+    if (text == null) span.remove();
+    else { span.setAttribute('text', text); span.title = text; }
+    this.afterChange();
+  }
+
+  notes() {
+    return [...this.page.querySelectorAll('span.note')].map((n) => ({ el: n, text: n.getAttribute('text') || '', date: n.getAttribute('date') || '' }));
+  }
+
+  currentScene() {
+    let p = this.currentParagraph();
+    while (p && p.className !== 'sceneheading') p = p.previousElementSibling;
+    return p;
+  }
+
+  toggleOmit() {
+    const h = this.currentScene();
+    if (!h) return;
+    this.snapshot();
+    if (h.getAttribute('omit') === 'true') h.removeAttribute('omit'); else h.setAttribute('omit', 'true');
+    this.afterChange();
+  }
+
+  /** Paragraphs from a heading up to (not including) the next heading. */
+  sceneParagraphs(h) {
+    const out = [h];
+    for (let n = h.nextElementSibling; n && n.className !== 'sceneheading'; n = n.nextElementSibling) {
+      if (n.tagName === 'P') out.push(n);
+    }
+    return out;
+  }
+
+  /** Move scene `from` to position `to` (indices into scenes()). */
+  moveScene(from, to) {
+    const heads = [...this.page.querySelectorAll(':scope > p.sceneheading')];
+    if (from === to || !heads[from] || to < 0 || to >= heads.length) return;
+    this.snapshot();
+    const block = this.sceneParagraphs(heads[from]);
+    const frag = document.createDocumentFragment();
+    block.forEach((n) => frag.append(n));
+    const rest = heads.filter((_, i) => i !== from);
+    if (to >= rest.length) {
+      const lastBlock = this.sceneParagraphs(rest[rest.length - 1]);
+      lastBlock[lastBlock.length - 1].after(frag);
+    } else rest[to].before(frag);
+    this.afterChange();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Scene records in project.rdf (synopsis, card colour, breakdown)      */
+  /* ------------------------------------------------------------------ */
+
+  /** Bring the document's cx:scenes sequence in line with the script. */
+  syncScenes() {
+    const g = this.project.g;
+    const CX = NS.CX;
+    let seq = g.get(this.res, CX + 'scenes')?.v;
+    if (!seq) { seq = g.makeSeq(); g.set(this.res, CX + 'scenes', rres(seq)); }
+    const byId = new Map();
+    for (const o of g.seq(seq)) {
+      const id = g.str(o.v, CX + 'sceneid');
+      if (id) byId.set(id, o.v);
+    }
+    const items = [];
+    let n = 0;
+    for (const h of this.page.querySelectorAll(':scope > p.sceneheading')) {
+      if (!h.id) h.id = mintURI('');
+      let r = byId.get(h.id);
+      if (!r) {
+        r = mint();
+        g.add(r, NS.RDF + 'type', rres(CX + 'Scene'));
+        g.set(r, CX + 'sceneid', lit(h.id));
+      }
+      n += 1;
+      const title = h.textContent.trim().toUpperCase();
+      if (g.str(r, NS.DC + 'title') !== title) g.set(r, NS.DC + 'title', lit(title));
+      if (g.str(r, CX + 'ordinal') !== String(n)) g.set(r, CX + 'ordinal', lit(String(n)));
+      items.push(rres(r));
+    }
+    const before = g.seq(seq).map((o) => o.v).join(' ');
+    if (before !== items.map((o) => o.v).join(' ')) g.setSeq(seq, items);
+    return items.map((o) => o.v);
+  }
+
+  sceneRecord(h) {
+    const g = this.project.g;
+    const seq = g.get(this.res, NS.CX + 'scenes')?.v;
+    if (!seq) return null;
+    return g.seq(seq).map((o) => o.v).find((r) => g.str(r, NS.CX + 'sceneid') === h.id) || null;
   }
 
   focus() { this.page.focus(); }
@@ -781,4 +1103,25 @@ class AutoComplete {
     if (e.key === 'Escape') { e.preventDefault(); this.close(); return true; }
     return false;
   }
+}
+
+/** Paragraph text with <br> as newlines; notes and media markers dropped. */
+export function paragraphText(p) {
+  let out = '';
+  const walk = (n) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) out += c.nodeValue;
+      else if (c.nodeName === 'BR') out += '\n';
+      else if (c.nodeType === 1 && !c.classList.contains('note') && !c.classList.contains('media')) walk(c);
+    }
+  };
+  walk(p);
+  return out.replace(/\n$/, '').replace(/ /g, ' ');
+}
+
+/** 1 → A, 2 → B, … 26 → Z, 27 → AA */
+function letterSuffix(n) {
+  let s = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
 }

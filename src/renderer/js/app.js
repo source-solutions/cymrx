@@ -6,7 +6,11 @@
  */
 import { Project, DOCTYPES, DOCTYPE_BY_ID } from './project.js';
 import { MODES, DOCTYPE_MODE, elementLabel } from './formats.js';
-import { ScriptEditor } from './editors/script-editor.js';
+import { ScriptEditor, REVISION_COLOURS } from './editors/script-editor.js';
+import { ScriptCards } from './editors/script-cards.js';
+import { scriptReport, renderReport } from './editors/script-report.js';
+import { renderPrint } from './print.js';
+import { PAPER } from './pagination.js';
 import { parseFountain, toFountain } from './importer.js';
 
 const api = window.cymrx;
@@ -118,6 +122,17 @@ class App {
       case 'scene-numbers': return ed instanceof ScriptEditor && this.sceneNumbersDialog(ed);
       case 'title-page': return ed instanceof ScriptEditor && this.titlePageDialog(ed);
       case 'print': return this.exportPDF();
+      case 'page-setup': return ed instanceof ScriptEditor && this.pageSetupDialog(ed);
+      case 'dual': return ed instanceof ScriptEditor && ed.toggleDual();
+      case 'note': return ed instanceof ScriptEditor && this.insertNoteDialog(ed);
+      case 'omit': return ed instanceof ScriptEditor && ed.toggleOmit();
+      case 'lock': return ed instanceof ScriptEditor && (ed.setLocked(!ed.isLocked), this.renderToolbar());
+      case 'revision-create': return ed instanceof ScriptEditor && this.createRevisionDialog(ed);
+      case 'revision-marks': return ed instanceof ScriptEditor && ed.setRevisionMarksVisible(!!args[0]);
+      case 'revision-clear': return ed instanceof ScriptEditor && this.clearRevisionMarks(ed);
+      case 'revision-mode': return ed instanceof ScriptEditor && this.createRevisionDialog(ed);
+      case 'cards': return ed instanceof ScriptEditor && this.toggleCards(ed);
+      case 'report': return ed instanceof ScriptEditor && this.showReport(ed);
       case 'import': return this.importScript();
       case 'export': return this.exportScript();
       case 'find': return this.findDialog();
@@ -402,7 +417,7 @@ class App {
     tab.querySelector('.close').addEventListener('click', () => this.closeTab(res));
     $('#tabs').append(tab);
 
-    this.editors.set(res, { res, editor, host, tab });
+    this.editors.set(res, { res, editor, host, tab, view: 'script', cards: null });
     try {
       await editor.load();
     } catch (e) {
@@ -423,7 +438,8 @@ class App {
     this.select(res);
     this.renderToolbar();
     this.renderSceneNav();
-    requestAnimationFrame(() => { entry.editor.focus?.(); entry.editor.paginate?.(); });
+    if (entry.view === 'cards') entry.cards?.render();
+    else requestAnimationFrame(() => { entry.editor.focus?.(); entry.editor.paginate?.(); });
   }
 
   async closeTab(res, force = false) {
@@ -470,8 +486,22 @@ class App {
   renderToolbar() {
     const bar = $('#editor-toolbar');
     bar.replaceChildren();
-    const ed = this.active?.editor;
+    const entry = this.active;
+    const ed = entry?.editor;
     if (!(ed instanceof ScriptEditor)) return;
+    const mk = (label, fn, title) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = title || label;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const seg = document.createElement('div');
+    seg.className = 'segmented';
+    const bScript = mk('Script', () => this.showScriptView(ed));
+    const bCards = mk('Cards', () => this.showCards(ed), 'Index cards (scenes)');
+    (entry.view === 'cards' ? bCards : bScript).classList.add('on');
+    seg.append(bScript, bCards);
+
     const sel = document.createElement('select');
     sel.id = 'element-select';
     sel.title = 'Element (⌘1–⌘9)';
@@ -481,21 +511,60 @@ class App {
       o.textContent = `${label}   ⌘${i + 1}`;
       sel.append(o);
     }
+    sel.disabled = entry.view === 'cards' || ed.isLocked;
     sel.addEventListener('change', () => { ed.setFormat(sel.value); ed.focus(); });
-    const mk = (label, fn, title) => {
-      const b = document.createElement('button');
-      b.textContent = label; b.title = title || label;
-      b.addEventListener('click', fn);
-      return b;
-    };
+
     const grow = document.createElement('span'); grow.className = 'grow';
     const stat = document.createElement('span'); stat.className = 'stat'; stat.id = 'script-stats';
-    bar.append(sel,
+    const items = [seg, sel,
       mk('Title Page', () => this.titlePageDialog(ed)),
-      mk('Scene Numbers', () => this.sceneNumbersDialog(ed)),
-      mk('Export PDF', () => this.exportPDF()),
-      grow, stat);
+      mk('Scenes #', () => this.sceneNumbersDialog(ed), 'Scene numbering'),
+      mk('Revise…', () => this.createRevisionDialog(ed), 'Start a new revision'),
+      mk('Report', () => this.showReport(ed), 'Scene, cast and location report'),
+      mk('PDF', () => this.exportPDF(), 'Export PDF')];
+    if (ed.revisionNumber > 0) {
+      const rev = document.createElement('span');
+      rev.className = 'rev-badge';
+      rev.dataset.colour = ed.revisionColour;
+      rev.textContent = `${ed.revisionLabel || 'Revision ' + ed.revisionNumber} · ${REVISION_COLOURS[ed.revisionColour]}`;
+      items.push(rev);
+    }
+    if (ed.isLocked) {
+      const lk = mk('🔒 Locked', () => this.command('lock'), 'Unlock script');
+      lk.className = 'lock-badge';
+      items.push(lk);
+    }
+    bar.append(...items, grow, stat);
     this.renderStats();
+  }
+
+  showCards(ed) {
+    const entry = this.active;
+    if (!entry || entry.editor !== ed) return;
+    if (!entry.cards) {
+      entry.cards = new ScriptCards(ed);
+      entry.host.append(entry.cards.el);
+    }
+    entry.cards.render();
+    ed.el.hidden = true;
+    entry.cards.el.hidden = false;
+    entry.view = 'cards';
+    this.renderToolbar();
+  }
+
+  showScriptView(ed, heading) {
+    const entry = [...this.editors.values()].find((e) => e.editor === ed);
+    if (!entry) return;
+    if (entry.cards) entry.cards.el.hidden = true;
+    ed.el.hidden = false;
+    entry.view = 'script';
+    if (this.active === entry) this.renderToolbar();
+    this.renderSceneNav();
+    requestAnimationFrame(() => { ed.paginate(); if (heading) ed.goTo(heading); else ed.focus(); });
+  }
+
+  toggleCards(ed) {
+    if (this.active?.view === 'cards') this.showScriptView(ed); else this.showCards(ed);
   }
 
   renderStats() {
@@ -550,6 +619,69 @@ class App {
     if (values) ed.numberScenes(values.where);
   }
 
+  async pageSetupDialog(ed) {
+    const v = await this.formDialog('Page Setup', [
+      ['paper', 'Paper', ed.paperKey, Object.keys(PAPER)],
+      ['titlepage', 'Print title page', ed.meta['CX.printTitlePage'] === 'false' ? 'no' : 'yes', ['yes', 'no']],
+      ['firstnum', 'Number first page', ed.meta['CX.showFirstPageNumber'] === 'true' ? 'yes' : 'no', ['no', 'yes']],
+    ]);
+    if (!v) return;
+    if (v.paper !== ed.paperKey) ed.setPaper(v.paper);
+    ed.setMeta('CX.printTitlePage', v.titlepage === 'yes' ? 'true' : 'false');
+    ed.setMeta('CX.showFirstPageNumber', v.firstnum === 'yes' ? 'true' : 'false');
+  }
+
+  async createRevisionDialog(ed) {
+    const next = ed.revisionNumber + 1;
+    const v = await this.formDialog(ed.revisionNumber ? 'New Revision' : 'Start Revisions', [
+      ['label', 'Revision name', `Revision ${next}`],
+      ['colour', 'Colour', REVISION_COLOURS[(ed.revisionColour + 1) % 8], REVISION_COLOURS],
+      ['lock', 'Lock scene numbers', 'yes', ['yes', 'no']],
+    ]);
+    if (!v) return;
+    await ed.createRevision({ label: v.label, colour: REVISION_COLOURS.indexOf(v.colour), lockScenes: v.lock === 'yes' });
+    this.renderToolbar();
+    this.toast(`${v.label} started — new text is marked in ${v.colour.toLowerCase()}.`, 3000);
+  }
+
+  async clearRevisionMarks(ed) {
+    const r = await api.dialogs.confirm({ message: 'Clear all revision marks from this script?', detail: 'The text is kept; only the revision highlighting is removed.', buttons: ['Clear Marks', 'Cancel'] });
+    if (r === 0) ed.clearRevisionMarks();
+  }
+
+  async insertNoteDialog(ed) {
+    if (!ed.currentParagraph()) return this.toast('Place the cursor in the script first.');
+    const sel = window.getSelection();
+    const range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const v = await this.formDialog('Script Note', [['text', 'Note', '', null, 'textarea']]);
+    if (!v || !v.text.trim()) return;
+    if (range) { sel.removeAllRanges(); sel.addRange(range); }
+    ed.insertNote(v.text.trim());
+  }
+
+  async editNote(ed, span) {
+    const v = await this.formDialog('Script Note', [['text', 'Note', span.getAttribute('text') || '', null, 'textarea'],
+      ['delete', 'Delete this note', 'no', ['no', 'yes']]]);
+    if (!v) return;
+    ed.updateNote(span, v.delete === 'yes' ? null : v.text);
+  }
+
+  showReport(ed) {
+    const data = scriptReport(ed.paragraphData(), ed.layout(), ed.paperKey);
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg report-dlg';
+    dlg.append(renderReport(data, `${this.project.docTitle(ed.res)} — Script Report`));
+    const menu = document.createElement('menu');
+    const close = document.createElement('button');
+    close.textContent = 'Close'; close.className = 'primary';
+    close.addEventListener('click', () => dlg.close());
+    menu.append(close);
+    dlg.append(menu);
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.showModal();
+  }
+
   async findDialog() {
     const ed = this.active?.editor;
     if (!(ed instanceof ScriptEditor)) return;
@@ -563,20 +695,45 @@ class App {
   /* Import / export / print                                              */
   /* ------------------------------------------------------------------ */
 
+  printOptions(ed) {
+    const tpOn = ed.meta['CX.printTitlePage'] !== 'false';
+    return {
+      paras: ed.paragraphData(),
+      mode: ed.mode,
+      paperKey: ed.paperKey,
+      numbering: ed.meta['CX.sceneNumbering'] || 'none',
+      showFirstPageNumber: ed.meta['CX.showFirstPageNumber'] === 'true',
+      revision: ed.revisionNumber > 0 ? { label: ed.revisionLabel, date: ed.meta['CX.revisionDate'] || '' } : null,
+      titlePage: tpOn ? {
+        title: this.project.docTitle(ed.res),
+        byline: ed.meta['CX.byline'] || (ed.meta.Author ? `Written by\n\n${ed.meta.Author}` : ''),
+        source: ed.meta['DC.source'] || '',
+        contact: ed.meta['CX.contact'] || '',
+        rights: ed.meta['DC.rights'] || '',
+      } : null,
+    };
+  }
+
   async exportPDF() {
     const ed = this.active?.editor;
     if (!(ed instanceof ScriptEditor)) return this.toast('Open a script to export it as PDF.');
     const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
     if (!file) return;
-    await api.printToPDF(file, {
-      pageSize: 'Letter',
-      margins: { top: 1, bottom: 0.5, left: 1.5, right: 1 },
-      displayHeaderFooter: true,
-      headerTemplate: '<div style="width:100%;font:12pt Courier,monospace;text-align:right;padding-right:1in;margin-top:0.5in"><span class="pageNumber"></span>.</div>',
-      footerTemplate: '<div></div>',
-      printBackground: false,
-    });
-    this.toast('PDF exported');
+    const opts = this.printOptions(ed);
+    const { root, pageCount } = renderPrint(opts);
+    const host = $('#print-root');
+    host.replaceChildren(root);
+    try {
+      await api.printToPDF(file, {
+        pageSize: opts.paperKey === 'A4' ? 'A4' : 'Letter',
+        margins: { marginType: 'none' },
+        printBackground: true,
+        preferCSSPageSize: false,
+      });
+      this.toast(`PDF exported (${pageCount} page${pageCount === 1 ? '' : 's'})`);
+    } finally {
+      host.replaceChildren();
+    }
   }
 
   async importScript() {
@@ -639,7 +796,7 @@ class App {
     form.method = 'dialog';
     const h = document.createElement('h2'); h.textContent = title; form.append(h);
     const inputs = {};
-    for (const [key, label, value, options] of fields) {
+    for (const [key, label, value, options, kind] of fields) {
       const l = document.createElement('label');
       l.style.marginBottom = '8px';
       const span = document.createElement('span'); span.textContent = label; span.style.minWidth = '130px';
@@ -647,7 +804,7 @@ class App {
       if (options) {
         input = document.createElement('select');
         for (const o of options) { const op = document.createElement('option'); op.value = o; op.textContent = o; input.append(op); }
-      } else if (/contact|source|byline/i.test(key)) {
+      } else if (kind === 'textarea' || /contact|source|byline/i.test(key)) {
         input = document.createElement('textarea'); input.rows = 2; input.style.flex = '1';
       } else input = document.createElement('input');
       input.value = value;

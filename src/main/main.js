@@ -41,6 +41,23 @@ function createWindow(openPath) {
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
+  // Context menu with spelling suggestions.
+  win.webContents.on('context-menu', (e, params) => {
+    const items = [];
+    if (params.misspelledWord) {
+      for (const s of params.dictionarySuggestions.slice(0, 6)) {
+        items.push({ label: s, click: () => win.webContents.replaceMisspelling(s) });
+      }
+      if (!params.dictionarySuggestions.length) items.push({ label: 'No suggestions', enabled: false });
+      items.push({ type: 'separator' },
+        { label: 'Add to Dictionary', click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord) },
+        { type: 'separator' });
+    }
+    if (params.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' });
+    else if (params.selectionText) items.push({ role: 'copy' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
   // Ask the renderer before closing with unsaved changes.
   let closingConfirmed = false;
   win.on('close', (e) => {
@@ -121,11 +138,26 @@ function buildMenu() {
           click: () => send('format', n - 1),
         })),
         { type: 'separator' },
+        { label: 'Insert Note…', accelerator: 'CmdOrCtrl+Alt+N', click: () => send('note') },
+        { label: 'Toggle Dual Dialogue', accelerator: 'CmdOrCtrl+Alt+D', click: () => send('dual') },
+        { label: 'Omit / Restore Scene', click: () => send('omit') },
+        { type: 'separator' },
         { label: 'Scene Numbering…', click: () => send('scene-numbers') },
-        { label: 'Title Page', click: () => send('title-page') },
+        { label: 'Title Page…', click: () => send('title-page') },
         { label: 'Page Setup…', click: () => send('page-setup') },
         { type: 'separator' },
-        { label: 'Revision Mode', type: 'checkbox', click: (item) => send('revision-mode', item.checked) },
+        { label: 'Index Cards', accelerator: 'CmdOrCtrl+Alt+C', click: () => send('cards') },
+        { label: 'Script Report', accelerator: 'CmdOrCtrl+Alt+R', click: () => send('report') },
+        { type: 'separator' },
+        {
+          label: 'Revisions',
+          submenu: [
+            { label: 'New Revision…', click: () => send('revision-create') },
+            { label: 'Show Revision Marks', type: 'checkbox', checked: true, click: (item) => send('revision-marks', item.checked) },
+            { label: 'Clear Revision Marks…', click: () => send('revision-clear') },
+          ],
+        },
+        { label: 'Lock / Unlock Script', click: () => send('lock') },
       ],
     },
     {

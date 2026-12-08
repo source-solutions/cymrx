@@ -1,0 +1,23 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+#print-root { display: none; }
+
+.print-doc { font: 12pt/16px "Courier Prime", "Courier New", Courier, monospace; color: #000; }
+.print-page {
+  position: relative; width: var(--paper-w); height: var(--paper-h);
+  overflow: hidden; background: #fff; break-after: page; page-break-after: always;
+}
+.print-page:last-child { break-after: auto; page-break-after: auto; }
+.print-page .pl { position: absolute; height: 16px; white-space: pre; overflow: visible; }
+.print-page .tp-title { text-decoration: underline; }
+.print-page .rev-mark { font-weight: bold; }
+.print-page .revision-header { font-size: 10pt; }
+
+@media print {
+  @page { margin: 0; }
+  body > *:not(#print-root) { display: none !important; }
+  body { display: block !important; overflow: visible !important; height: auto !important; background: #fff !important; }
+  #print-root { display: block; }
+}

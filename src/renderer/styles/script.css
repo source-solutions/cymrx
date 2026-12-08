@@ -155,3 +155,31 @@
 .title-page .tp-source { position: absolute; top: 4.6in; left: 0; right: 0; text-align: center; white-space: pre-wrap; }
 .title-page .tp-contact { position: absolute; bottom: 0; left: 0; white-space: pre-wrap; }
 .title-page .tp-rights { position: absolute; bottom: 0; right: 0; white-space: pre-wrap; text-align: right; }
+
+/* ---- milestone 2 ---- */
+.script-page.paper-A4 { width: calc(var(--in) * 8.27); min-height: calc(var(--in) * 11.69); }
+
+/* Revision colours (span revision="N colourC"), as in the original format */
+.script-page span[revision~="colour0"] { background: rgba(160, 160, 160, .18); }
+.script-page span[revision~="colour1"] { background: rgba(110, 160, 255, .28); }
+.script-page span[revision~="colour2"] { background: rgba(255, 140, 190, .30); }
+.script-page span[revision~="colour3"] { background: rgba(255, 220, 60, .38); }
+.script-page span[revision~="colour4"] { background: rgba(110, 210, 120, .30); }
+.script-page span[revision~="colour5"] { background: rgba(220, 170, 40, .32); }
+.script-page span[revision~="colour6"] { background: rgba(250, 140, 110, .32); }
+.script-page span[revision~="colour7"] { background: rgba(220, 40, 80, .25); }
+.script-page.hide-revisions span[revision] { background: none !important; }
+
+/* Dual dialogue marker */
+.script-page p.character[dual="true"]::after {
+  content: "◫ dual"; margin-left: 1ch; font: 10px/1 -apple-system, sans-serif;
+  color: #2f6f62; vertical-align: middle; text-transform: none;
+}
+/* Omitted scene */
+.script-page p.sceneheading[omit="true"] { text-decoration: line-through; }
+.script-page p.sceneheading[omit="true"]::after { content: "OMITTED"; position: static; margin-left: 2ch; text-decoration: none; color: #a33a2c; font-weight: bold; display: inline; }
+/* Locked scene numbers */
+.script-page p.sceneheading[locked="true"][scenestr]::before { text-decoration: underline dotted; }
+/* Locked script */
+.script-desk.locked .script-page { caret-color: transparent; }
+.script-page span.note { background: #f5e66a; }

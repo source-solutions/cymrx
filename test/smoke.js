@@ -105,6 +105,85 @@ async function run(win) {
   if (JSON.stringify(result) !== JSON.stringify(expect))
     throw new Error('typed script does not match expected element flow');
 
+  /* ---------------- milestone 2 ---------------- */
+  const E = `import('./js/app.js').then(m => m.default)`;
+  // Build a long script programmatically (original filler text).
+  await js(`${E}.then(a => { const ed = a.active.editor;
+    const add = (cls, text, attrs={}) => { const p = document.createElement('p'); p.className = cls; p.textContent = text;
+      for (const k in attrs) p.setAttribute(k, attrs[k]); ed.page.append(p); return p; };
+    for (let i = 0; i < 6; i++) {
+      add('sceneheading', 'INT. WORKSHOP ' + i + ' - DAY');
+      add('action', 'Tools hang in neat rows along the wall. A radio hums somewhere in the back. '.repeat(3));
+      add('character', 'TESS');
+      add('dialog', Array.from({length: 14}, (_, k) => 'This is line ' + k + ' of a speech that keeps going.').join(' '));
+    }
+    ed.afterChange(); })`);
+  await sleep(500);
+  // Lock scene numbers, then insert a new scene after scene 1.
+  await js(`${E}.then(a => a.active.editor.numberScenes('both', {lock: true}))`);
+  await js(`${E}.then(a => { const ed = a.active.editor; const h = ed.page.querySelectorAll('p.sceneheading')[1];
+    const p = document.createElement('p'); p.className = 'sceneheading'; p.textContent = 'EXT. YARD - DAY'; h.before(p);
+    ed.numberScenes('both'); })`);
+  const nums = await js(`[...document.querySelectorAll('.editor-host:not([hidden]) p.sceneheading')].map(h => h.getAttribute('scenestr'))`);
+  log('scene numbers after insert:', nums.join(' '));
+  if (nums.slice(0, 4).join(' ') !== '1 2 3 4' && nums.slice(0, 3).join(' ') !== '1 1A 2')
+    throw new Error('locked scene numbering wrong: ' + nums.join(' '));
+  if (nums[1] !== 'A' && nums[1] !== '1A') throw new Error('inserted scene should be 1A, got ' + nums[1]);
+
+  // Start a revision and type: new text must be marked.
+  await js(`${E}.then(a => a.active.editor.createRevision({label: 'Blue Draft', colour: 1, lockScenes: false}))`);
+  await js(`${E}.then(a => { const ed = a.active.editor; const last = ed.page.querySelector('p.action'); ed.placeCaret(last, 'end'); ed.page.focus(); })`);
+  await type(' Rev!');
+  await sleep(100);
+  const revSpan = await js(`(() => { const s = document.querySelector('.editor-host:not([hidden]) span[revision]'); return s ? [s.getAttribute('revision'), s.textContent] : null })()`);
+  log('revision span:', JSON.stringify(revSpan));
+  if (!revSpan || revSpan[0] !== '1 colour1' || revSpan[1] !== ' Rev!') throw new Error('typed text not revision-marked');
+  const revs = await js(`${E}.then(a => a.active.editor.revisions().length)`);
+  if (revs !== 1) throw new Error('revision snapshot not recorded');
+
+  // Dual dialogue on the first two speeches: make two adjacent speeches.
+  await js(`${E}.then(a => { const ed = a.active.editor; const d = ed.page.querySelector('p.dialog');
+    const c2 = document.createElement('p'); c2.className = 'character'; c2.textContent = 'RAY';
+    const d2 = document.createElement('p'); d2.className = 'dialog'; d2.textContent = 'Same time.';
+    d.after(c2, d2); ed.placeCaret(d, 0); ed.toggleDual(); })`);
+  const dual = await js(`[...document.querySelectorAll('.editor-host:not([hidden]) p.character[dual="true"]')].length`);
+  if (dual !== 2) throw new Error('dual dialogue not applied to both cues');
+
+  // Note.
+  await js(`${E}.then(a => { const ed = a.active.editor; ed.placeCaret(ed.page.querySelector('p.action'), 'end'); ed.insertNote('Check the prop list'); })`);
+  // Cards view renders one card per scene.
+  await js(`${E}.then(a => a.showCards(a.active.editor))`);
+  const cards = await js(`document.querySelectorAll('.scene-card').length`);
+  log('cards:', cards);
+  if (cards !== nums.length) throw new Error('card count mismatch');
+  await js(`${E}.then(a => a.showScriptView(a.active.editor))`);
+
+  // Pagination: dialogue split with MORE/CONT'D.
+  const layout = await js(`${E}.then(a => { const l = a.active.editor.layout(); return { pages: l.pages.length,
+    more: l.pages.some(p => p.items.some(i => i.cls === 'more')),
+    contd: l.pages.some(p => p.items.some(i => i.contd)) }; })`);
+  log('layout:', JSON.stringify(layout));
+  if (!layout.more || !layout.contd || layout.pages < 3) throw new Error('expected split dialogue across pages');
+
+  // Report.
+  const report = await js(`${E}.then(a => { a.showReport(a.active.editor); const d = document.querySelector('.report-dlg');
+    const rows = d.querySelectorAll('tbody tr').length; const s = d.querySelector('.report-summary').textContent; d.close(); return {rows, s}; })`);
+  log('report:', report.s);
+
+  // PDF export through the print renderer.
+  const pdf = path.join(os.tmpdir(), `cymrx-smoke-${process.pid}.pdf`);
+  await js(`${E}.then(async a => { const ed = a.active.editor; const { renderPrint } = await import('./js/print.js');
+    const { root } = renderPrint(a.printOptions(ed)); document.getElementById('print-root').replaceChildren(root);
+    await window.cymrx.printToPDF(${JSON.stringify(pdf)}, { pageSize: 'Letter', margins: { marginType: 'none' }, printBackground: true });
+    document.getElementById('print-root').replaceChildren(); })`);
+  const pdfData = fs.readFileSync(pdf);
+  const pdfPages = (pdfData.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  log('pdf pages:', pdfPages, 'expected', layout.pages + 1, '(incl. title page)');
+  if (pdfPages !== layout.pages + 1) throw new Error('PDF page count does not match pagination');
+  fs.copyFileSync(pdf, path.join(os.tmpdir(), 'cymrx-smoke.pdf'));
+  fs.unlinkSync(pdf);
+
+  const beforeSave = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
   // Save a copy and verify the archive.
   await js(`import('./js/app.js').then(async m => { const a = m.default; const api = window.cymrx;
     for (const {editor} of a.editors.values()) if (editor.dirty) await editor.save();
@@ -123,7 +202,10 @@ async function run(win) {
   await js(`import('./js/app.js').then(m => m.default.openProject(${JSON.stringify(outFile)}))`);
   await sleep(700);
   const reopened = await js(`[...document.querySelectorAll('.editor-host:not([hidden]) .script-page > p')].length`);
-  if (reopened !== expect.length) throw new Error(`re-opened script has ${reopened} paragraphs`);
+  if (reopened !== beforeSave) throw new Error(`re-opened script has ${reopened} paragraphs, expected ${beforeSave}`);
+  const reNotes = await js(`document.querySelectorAll('.editor-host:not([hidden]) span.note').length`);
+  const reRev = await js(`document.querySelectorAll('.editor-host:not([hidden]) span[revision]').length`);
+  if (reNotes !== 1 || reRev < 1) throw new Error('notes/revisions lost on save');
 
   await win.webContents.capturePage().then((img) =>
     fs.writeFileSync(path.join(os.tmpdir(), 'cymrx-smoke.png'), img.toPNG()));

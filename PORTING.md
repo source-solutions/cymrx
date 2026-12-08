@@ -33,10 +33,16 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
       original element flow, autocomplete, scene navigator, title page,
       scene numbering, page guides, PDF export, Fountain import/export,
       find/replace, undo/redo.
-- [ ] **M2 — Script depth**: accurate pagination with (MORE)/(CONT'D),
-      page setup (A4/Letter, sizes), revision mode and coloured revisions,
-      locked pages/scenes, dual dialogue, script notes and media markers,
-      spellcheck dictionary, stats/report views, index-card (script cards) view.
+- [x] **M2 — Script depth**: pagination engine shared by screen and PDF
+      ((MORE)/(CONT'D), headings never stranded, sentence-aware action
+      splits), typeset PDF output with title page, page numbers and scene
+      numbers; page setup (US Letter / A4); revision mode (coloured
+      `span[revision]` marks, archived drafts in `cx:revisions`, revision
+      asterisks and page headers in print); locked scene numbers with A/B
+      inserts; omitted scenes; script lock; dual dialogue; script notes;
+      spellcheck suggestions; index-card view (synopsis/colour stored on
+      `cx:Scene` records); script report (scenes with page/eighths, cast,
+      locations). *Deferred:* locked pages (A-pages) — moved to M6.
 - [ ] **M3 — Writing tools**: Text/Novel editor, Outline (+ cards), Character
       outline, Bookmarks, External files and the media viewer.
 - [ ] **M4 — Catalog and breakdown**: master catalog and the 30+ item types
@@ -44,7 +50,7 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
       for breakdown (department colours), scene details and breakdown sheets.
 - [ ] **M5 — Storyboard and shots**: storyboard sequences/shots with images,
       playback, printing; shot setup editor.
-- [ ] **M6 — Scheduling**: stripboard schedule, shoot days, calendar,
+- [ ] **M6 — Scheduling**: stripboard schedule, shoot days, calendar, locked pages,
       call sheets, and the schedule/script/scene/shoot-day reports.
 - [ ] **M7 — Polish and distribution**: preferences, localisation (upstream
       ships 40 locales), signed and notarised macOS build, Windows/Linux
