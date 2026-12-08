@@ -1003,22 +1003,46 @@ class App {
   }
 
   async sceneNumbersDialog(ed) {
-    const values = await this.formDialog('Scene Numbering', [
+    const sc = ed.numberScheme;
+    const locked = !!ed.page.querySelector('p.sceneheading[locked="true"]');
+    const v = await this.formDialog('Scene Numbering', [
       ['where', 'Show numbers', ed.meta['CX.sceneNumbering'] || 'none', ['none', 'left', 'right', 'both']],
+      ['style', 'Number with', sc.style === 'letter' ? 'Letters (A, B, C…)' : 'Numbers (1, 2, 3…)', ['Numbers (1, 2, 3…)', 'Letters (A, B, C…)']],
+      ['prefix', 'Text before', sc.prefix],
+      ['suffix', 'Text after', sc.suffix],
+      ['lock', 'Locked numbers', locked ? 'Keep locked numbers' : 'Not locked', locked
+        ? ['Keep locked numbers', 'Reset all numbers']
+        : ['Not locked', 'Lock numbers now']],
     ]);
-    if (values) ed.numberScenes(values.where);
+    if (!v) return;
+    ed.setNumberScheme({ style: v.style.startsWith('Letters') ? 'letter' : 'number', prefix: v.prefix, suffix: v.suffix });
+    const lock = v.lock === 'Reset all numbers' ? false : v.lock === 'Lock numbers now' ? true : null;
+    ed.numberScenes(v.where === 'none' && lock === false ? 'none' : v.where, { lock });
   }
 
   async pageSetupDialog(ed) {
-    const v = await this.formDialog('Page Setup', [
+    const o = ed.pdfOptions();
+    const yn = (b) => (b ? 'yes' : 'no');
+    const v = await this.formDialog('Page Setup and PDF Options', [
       ['paper', 'Paper', ed.paperKey, Object.keys(PAPER)],
       ['titlepage', 'Print title page', ed.meta['CX.printTitlePage'] === 'false' ? 'no' : 'yes', ['yes', 'no']],
-      ['firstnum', 'Number first page', ed.meta['CX.showFirstPageNumber'] === 'true' ? 'yes' : 'no', ['no', 'yes']],
+      ['firstnum', 'Number first page', yn(ed.meta['CX.showFirstPageNumber'] === 'true'), ['no', 'yes']],
+      ['more', '(MORE) / (CONT\'D) at page breaks', yn(o.more), ['yes', 'no']],
+      ['charcontd', 'CONT\'D when a character speaks again', yn(o.characterContinueds), ['no', 'yes']],
+      ['scenecontd', 'CONTINUED at scene page breaks', yn(o.sceneContinueds), ['no', 'yes']],
+      ['scenebreak', 'Start each scene on a new page', yn(o.pageBreakPerScene), ['no', 'yes']],
+      ['header', 'Header on every page', ed.meta['CX.pdfHeader'] || ''],
     ]);
     if (!v) return;
     if (v.paper !== ed.paperKey) ed.setPaper(v.paper);
     ed.setMeta('CX.printTitlePage', v.titlepage === 'yes' ? 'true' : 'false');
     ed.setMeta('CX.showFirstPageNumber', v.firstnum === 'yes' ? 'true' : 'false');
+    ed.setMeta('CX.pdfMoreContd', v.more === 'yes' ? 'true' : 'false');
+    ed.setMeta('CX.pdfCharContd', v.charcontd === 'yes' ? 'true' : 'false');
+    ed.setMeta('CX.pdfSceneContd', v.scenecontd === 'yes' ? 'true' : 'false');
+    ed.setMeta('CX.pdfSceneBreak', v.scenebreak === 'yes' ? 'true' : 'false');
+    ed.setMeta('CX.pdfHeader', v.header.trim());
+    ed.afterChange();
   }
 
   async createRevisionDialog(ed) {
@@ -1194,6 +1218,8 @@ class App {
     return {
       paras,
       lockedBreaks: ed.lockedBreaks(paras),
+      layout: ed.pdfOptions(),
+      header: ed.meta['CX.pdfHeader'] || '',
       mode: ed.mode,
       paperKey: ed.paperKey,
       numbering: ed.meta['CX.sceneNumbering'] || 'none',

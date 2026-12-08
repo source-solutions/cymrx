@@ -72,7 +72,7 @@ function lineBox(text, x, y, w, align, start = null, runs = null) {
  */
 export function renderPrint(opts) {
   const paper = PAPER[opts.paperKey] || PAPER.USLetter;
-  const { pages } = paginate(opts.paras, { mode: opts.mode, paper, lockedBreaks: opts.lockedBreaks });
+  const { pages } = paginate(opts.paras, { mode: opts.mode, paper, lockedBreaks: opts.lockedBreaks, ...(opts.layout || {}) });
   const root = el('div', 'print-doc');
   root.style.setProperty('--paper-w', `${paper.width}in`);
   root.style.setProperty('--paper-h', `${paper.height}in`);
@@ -91,10 +91,16 @@ export function renderPrint(opts) {
       n.style.right = `${1 * IN}px`;
       pg.append(n);
     }
+    if (opts.header) {
+      const hd = el('div', 'pl script-header', opts.header);
+      hd.style.top = `${0.5 * IN}px`;
+      hd.style.left = `${LEFT}px`;
+      pg.append(hd);
+    }
     const revisedPage = page.items.some((it) => it.revised || (it.left || []).concat(it.right || []).some((x) => x.revised));
     if (opts.revision && revisedPage) {
       const r = el('div', 'pl revision-header', `${opts.revision.label}${opts.revision.date ? ' — ' + opts.revision.date : ''}`);
-      r.style.top = `${0.5 * IN}px`;
+      r.style.top = `${(opts.header ? 0.5 + 1 / 6 : 0.5) * IN}px`;
       r.style.left = `${LEFT}px`;
       pg.append(r);
     }

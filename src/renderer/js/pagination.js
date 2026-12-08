@@ -133,11 +133,17 @@ const endsSentence = (s) => /[.!?]["'’”)]*$/.test(s.trim());
  * @returns {{pages: Array<{number:number, items:Array}>,
  *   breaks: Array<{page:number, index:number, line:number}>}}
  */
+const CONTD_LABEL = (opts) => opts.contdLabel || "(CONT'D)";
+
 export function paginate(paras, opts = {}) {
   const mode = G[opts.mode] ? opts.mode : 'film';
   const paper = opts.paper || PAPER.USLetter;
-  const MAX = paper.lines;
-  const MORE = opts.more || '(MORE)';
+  const MAX = paper.lines - (opts.sceneContinueds ? 1 : 0);
+  const MORE = opts.moreLabel || '(MORE)';
+  const allowMore = opts.more !== false;          // MORE/CONT'D splits of dialogue
+  const sceneContd = !!opts.sceneContinueds;      // (CONTINUED) / CONTINUED: at breaks
+  const sceneBreak = !!opts.pageBreakPerScene;    // each scene starts a page
+  const charContd = !!opts.characterContinueds;   // NAME (CONT'D) when speaking again
   // Locked pages: Map(paragraph index -> page number | {n, line}). Each
   // locked page starts at the block containing its paragraph.
   const locked = new Map([...(opts.lockedBreaks || new Map())].map(([i, v]) => [i, typeof v === 'number' ? { n: v, line: 0 } : v]));
@@ -149,10 +155,19 @@ export function paginate(paras, opts = {}) {
   /* 1. Turn paragraphs into laid-out items. */
   const items = [];
   let omitting = false;
+  let lastSpeaker = null;
+  let otherSince = false;
+  const isHeading = new Set();
   paras.forEach((p, i) => {
     const index = p.index ?? i;
-    if (p.cls === 'sceneheading') omitting = !!p.omit;
+    if (p.cls === 'sceneheading') { omitting = !!p.omit; isHeading.add(index); lastSpeaker = null; otherSince = false; }
     else if (omitting) return;
+    if (charContd && p.cls === 'character') {
+      const name = p.text.replace(/\(.*?\)/g, '').trim().toUpperCase();
+      if (name && name === lastSpeaker && !otherSince && !/CONT'?D/i.test(p.text)) p = { ...p, text: `${p.text.trim()} ${CONTD_LABEL(opts)}`, runs: null };
+      lastSpeaker = name;
+      otherSince = false;
+    } else if (charContd && p.cls === 'transition') lastSpeaker = null;
     const g = geometry(mode, p.cls, paper);
     let text = p.cls === 'sceneheading' && p.omit ? 'OMITTED' : p.text;
     if (g.upper) text = upperSameLength(text);
@@ -225,12 +240,17 @@ export function paginate(paras, opts = {}) {
     if (forced != null) { label = String(forced); lastLocked = forced; suffix = 0; }
     else if (lastLocked != null) label = `${lastLocked}${letters(++suffix)}`;
     else label = String(pages.length + 1);
+    // Scene continues across this break: close the old page, open the new.
+    const continues = sceneContd && page && sceneStarted && !(line === 0 && isHeading.has(index));
+    if (continues) page.items.push({ cls: 'scene-contd', lines: ['(CONTINUED)'], x: 0, w: paper.textChars, align: 'right', space: Math.max(0, MAX - used) });
     page = { number: pages.length + 1, label, items: [] };
     pages.push(page);
     used = 0;
     prevCls = null;
     breaks.push({ page: page.number, label, index, line });
+    if (continues) { page.items.push({ cls: 'scene-contd', lines: ['CONTINUED:'], x: 0, w: paper.textChars, align: 'left', space: 0 }); used = 1; prevCls = 'scene-contd'; }
   };
+  let sceneStarted = false;
   const place = (entry, space, h, cls) => {
     entry.space = space;
     page.items.push(entry);
@@ -243,6 +263,9 @@ export function paginate(paras, opts = {}) {
 
   for (let bi = 0; bi < blocks.length; bi++) {
     const b = blocks[bi];
+    const isHead = b.type === 'single' && b.items[0].cls === 'sceneheading';
+    if (isHead && sceneBreak && page.items.length) newPage(firstIndex(b));
+    if (isHead) sceneStarted = true;
     // A locked page starts here: begin it even if the previous page has room.
     // Locked pages. A lock on any paragraph of this block starts that page
     // here; a lock recorded inside a paragraph reproduces the original split.
@@ -286,7 +309,7 @@ export function paginate(paras, opts = {}) {
         continue;
       }
     }
-    if (b.type === 'speech' && room >= 4) {
+    if (b.type === 'speech' && allowMore && room >= 4) {
       const split = splitSpeech(b.items, room - 1);
       if (split) {
         const [a, c] = split;

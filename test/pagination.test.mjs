@@ -162,3 +162,28 @@ test('formatting runs travel with paragraphs through pagination', () => {
   assert.deepEqual(pages[0].items[0].runs, runs);
   assert.equal(pages[0].items[0].src, 'Bold start then plain.');
 });
+
+test('PDF options: MORE off, character continueds, scene continueds, page per scene', () => {
+  const longSpeech = { cls: 'dialog', text: Array.from({ length: 14 }, (_, i) => `Sentence ${i} of the speech.`).join(' ') };
+  const base = [{ cls: 'sceneheading', text: 'INT. HALL' }, ...Array.from({ length: 45 }, (_, i) => ({ cls: 'action', text: `Beat ${i}.` })),
+    { cls: 'character', text: 'AL' }, longSpeech];
+  // MORE off: the speech moves whole.
+  const noMore = paginate(base, { more: false });
+  assert.ok(!noMore.pages.some((p) => p.items.some((i) => i.cls === 'more')));
+  assert.equal(noMore.pages[1].items.find((i) => i.cls === 'character').lines[0], 'AL');
+  // Character continueds.
+  const talk = [{ cls: 'sceneheading', text: 'INT. A' }, { cls: 'character', text: 'Bo' }, { cls: 'dialog', text: 'One.' },
+    { cls: 'action', text: 'He waits.' }, { cls: 'character', text: 'Bo' }, { cls: 'dialog', text: 'Two.' },
+    { cls: 'character', text: 'Cy' }, { cls: 'dialog', text: 'Three.' }, { cls: 'character', text: 'Bo' }, { cls: 'dialog', text: 'Four.' }];
+  const cues = paginate(talk, { characterContinueds: true }).pages[0].items.filter((i) => i.cls === 'character').map((i) => i.lines[0]);
+  assert.deepEqual(cues, ['BO', "BO (CONT'D)", 'CY', 'BO']);
+  // Scene continueds: markers at a mid-scene break, never more than the page holds.
+  const sc = paginate(base, { sceneContinueds: true });
+  assert.equal(sc.pages[0].items.at(-1).lines[0], '(CONTINUED)');
+  assert.equal(sc.pages[1].items[0].lines[0], 'CONTINUED:');
+  for (const p of sc.pages) assert.ok(p.items.reduce((n, it) => n + (it.space || 0) + it.lines.length, 0) <= 54);
+  // Page per scene.
+  const scenes = [{ cls: 'sceneheading', text: 'INT. A' }, { cls: 'action', text: 'x.' }, { cls: 'sceneheading', text: 'INT. B' }, { cls: 'action', text: 'y.' }];
+  assert.equal(paginate(scenes, { pageBreakPerScene: true }).pages.length, 2);
+  assert.equal(paginate(scenes).pages.length, 1);
+});

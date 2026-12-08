@@ -503,6 +503,35 @@ async function run(win) {
   log('script formatting:', JSON.stringify(fmt));
   if (fmt.bold !== 'whistles' || fmt.upper !== 'WHISTLES' || fmt.printedBold !== 'WHISTLES' || !fmt.undone) throw new Error('script formatting wrong');
 
+  /* ---------------- numbering schemes and PDF options ---------------- */
+  const np = await js(`${E}.then(async a => { const r = a.project.addDocument('ScriptDocument', 'Numbering Test'); await a.openDocument(r); const ed = a.active.editor;
+    ed.page.innerHTML = ''; const add = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.textContent = text; ed.page.append(p); return p; };
+    for (const n of ['ONE', 'TWO', 'THREE']) { add('sceneheading', 'INT. ROOM ' + n + ' - DAY'); for (let i = 0; i < 22; i++) add('action', 'Beat ' + i + ' in room ' + n.toLowerCase() + '.');
+      add('character', 'JO'); add('dialog', Array.from({ length: 30 }, (_, i) => 'Words ' + i + ' go on.').join(' ')); }
+    ed.setNumberScheme({ style: 'letter', prefix: 'Sc. ', suffix: '' }); ed.numberScenes('both', { lock: true });
+    const nums = () => [...ed.page.querySelectorAll('p.sceneheading')].map(h => h.getAttribute('scenestr'));
+    const out = { lettered: nums() };
+    const h2 = ed.page.querySelectorAll('p.sceneheading')[1]; const extra = document.createElement('p'); extra.className = 'sceneheading'; extra.textContent = 'EXT. YARD - DAY';
+    ed.sceneParagraphs(h2).at(-1).after(extra); ed.numberScenes('both'); out.inserted = nums();
+    ed.numberScenes('both', { lock: false }); out.reset = nums();
+    extra.remove(); ed.numberScenes('both', { lock: false });
+    // PDF options.
+    const { renderPrint } = await import('./js/print.js'); const text = (o) => renderPrint(o).root.textContent;
+    const pages = (o) => renderPrint(o).pageCount;
+    const base = a.printOptions(ed); base.titlePage = null;
+    out.defaultMore = /\(MORE\)/.test(text(base)); out.defaultContinued = /CONTINUED:/.test(text(base));
+    ed.setMeta('CX.pdfSceneContd', 'true'); ed.setMeta('CX.pdfMoreContd', 'false'); ed.setMeta('CX.pdfHeader', 'BLUE DRAFT 2027');
+    let o = a.printOptions(ed); o.titlePage = null; const t = text(o);
+    out.continued = /\(CONTINUED\)/.test(t) && /CONTINUED:/.test(t); out.noMore = !/\(MORE\)/.test(t);
+    out.header = (t.match(/BLUE DRAFT 2027/g) || []).length === pages(o);
+    ed.setMeta('CX.pdfSceneBreak', 'true'); o = a.printOptions(ed); o.titlePage = null; out.perScene = pages(o) >= 3;
+    return out; })`);
+  log('numbering/pdf options:', JSON.stringify(np));
+  if (np.lettered.join() !== 'Sc. A,Sc. B,Sc. C' || np.inserted.join() !== 'Sc. A,Sc. B,Sc. B1,Sc. C' || np.reset.join() !== 'Sc. A,Sc. B,Sc. C,Sc. D')
+    throw new Error('numbering scheme wrong');
+  if (!np.defaultMore || np.defaultContinued || !np.continued || !np.noMore || !np.header || !np.perScene) throw new Error('PDF options wrong');
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode === 'film'); a.activate(r); })`);
+
   /* ---------------- known-gap fixes ---------------- */
   const gaps = await js(`${E}.then(async a => {
     const { Catalog } = await import('./js/catalog.js'); const c = new Catalog(a.project); const out = {};

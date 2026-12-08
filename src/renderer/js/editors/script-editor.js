@@ -209,25 +209,48 @@ export class ScriptEditor {
    * Number scene headings. Locked headings keep their numbers; new scenes
    * after a locked scene 12 become 12A, 12B, … (Hollywood style).
    */
+  /** Numbering scheme: {style: 'number'|'letter', prefix, suffix}. */
+  get numberScheme() {
+    const [style, prefix, suffix] = (this.meta?.['CX.sceneNumberScheme'] || 'number||').split('|');
+    return { style: style === 'letter' ? 'letter' : 'number', prefix: prefix || '', suffix: suffix || '' };
+  }
+
+  setNumberScheme(scheme) {
+    const clean = (t) => String(t || '').replace(/\|/g, '').slice(0, 12);
+    this.setMeta('CX.sceneNumberScheme', `${scheme.style === 'letter' ? 'letter' : 'number'}|${clean(scheme.prefix)}|${clean(scheme.suffix)}`);
+  }
+
+  /**
+   * Number scene headings with the current scheme. Locked headings keep
+   * their numbers; scenes added after a locked scene get suffixes
+   * (12A, 12B for numbers; C1, C2 for letters). `lock`: true locks all,
+   * false resets (unlocks and renumbers).
+   */
   numberScenes(where = 'both', { lock = null } = {}) {
     this.snapshot();
+    const { style, prefix, suffix } = this.numberScheme;
+    const fmt = (n) => `${prefix}${style === 'letter' ? letterSuffix(n) : n}${suffix}`;
     const heads = [...this.page.querySelectorAll(':scope > p.sceneheading')];
     if (lock === false) heads.forEach((h) => h.removeAttribute('locked'));
     const anyLocked = heads.some((h) => h.getAttribute('locked') === 'true' && h.getAttribute('scenestr'));
     if (where === 'none') heads.forEach((h) => { if (h.getAttribute('locked') !== 'true') h.removeAttribute('scenestr'); });
     else if (!anyLocked) {
-      heads.forEach((h, i) => h.setAttribute('scenestr', String(i + 1)));
+      heads.forEach((h, i) => h.setAttribute('scenestr', fmt(i + 1)));
     } else {
-      let base = '0';
-      let suffix = 0;
+      let base = null;
+      let n = 0;
       for (const h of heads) {
         if (h.getAttribute('locked') === 'true' && h.getAttribute('scenestr')) {
           base = h.getAttribute('scenestr');
-          suffix = 0;
+          n = 0;
           continue;
         }
-        suffix += 1;
-        h.setAttribute('scenestr', base === '0' ? `A${suffix > 1 ? suffix : ''}` : base + letterSuffix(suffix));
+        n += 1;
+        // Insert suffix goes before the scheme's own suffix text.
+        const core = base && suffix && base.endsWith(suffix) ? base.slice(0, -suffix.length) : base;
+        const tail = base && suffix && base.endsWith(suffix) ? suffix : '';
+        const ins = style === 'letter' ? String(n) : letterSuffix(n);
+        h.setAttribute('scenestr', base == null ? fmt(0).replace(/0/, '') + ins : `${core}${ins}${tail}`);
       }
     }
     if (lock === true) heads.forEach((h) => h.setAttribute('locked', 'true'));
@@ -824,9 +847,20 @@ export class ScriptEditor {
     this.afterChange();
   }
 
+  /** Print/layout options stored in the script's metadata. */
+  pdfOptions() {
+    const m = this.meta || {};
+    return {
+      more: m['CX.pdfMoreContd'] !== 'false',
+      characterContinueds: m['CX.pdfCharContd'] === 'true',
+      sceneContinueds: m['CX.pdfSceneContd'] === 'true',
+      pageBreakPerScene: m['CX.pdfSceneBreak'] === 'true',
+    };
+  }
+
   layout() {
     const data = this.paragraphData();
-    return layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey], lockedBreaks: this.lockedBreaks(data) });
+    return layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey], lockedBreaks: this.lockedBreaks(data), ...this.pdfOptions() });
   }
 
   /** Draw page-break guides where the paginator breaks pages. */
@@ -834,7 +868,7 @@ export class ScriptEditor {
     this.page.querySelectorAll('.page-break-marker').forEach((m) => m.remove());
     const data = this.paragraphData();
     if (!data.length) return;
-    const { pages, breaks } = layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey], lockedBreaks: this.lockedBreaks(data) });
+    const { pages, breaks } = layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey], lockedBreaks: this.lockedBreaks(data), ...this.pdfOptions() });
     this.pageCount = pages.length;
     this.lastLayout = { pages, breaks };
     const lineH = parseFloat(getComputedStyle(data[0].el).lineHeight) || 16;
