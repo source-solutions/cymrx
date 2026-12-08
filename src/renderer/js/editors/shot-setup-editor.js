@@ -7,6 +7,7 @@
  * group; drawings from older files are kept (sanitized) and can be moved.
  */
 import { sanitizeSVG } from '../media.js';
+import { History, editingText } from '../history.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const W = 800;
@@ -65,6 +66,20 @@ export class ShotSetupEditor {
     this.el.append(this.svg);
     this.el.addEventListener('keydown', (e) => this.onKey(e));
     this.svg.addEventListener('pointerdown', (e) => this.onDown(e));
+    this.history = new History(() => this.snapshotLayer(), (s) => {
+      this.layer.innerHTML = s;
+      for (const g of this.layer.children) if (g.localName === 'g') g.classList.add('setup-item');
+      this.selected = null;
+      this.markDirty();
+      this.app.onSetupSelection?.(this);
+    });
+  }
+
+  snapshotLayer() {
+    if (!this.layer) return '';
+    const c = this.layer.cloneNode(true);
+    c.querySelectorAll('.selected').forEach((n) => n.classList.remove('selected'));
+    return c.innerHTML;
   }
 
   async load() {
@@ -86,6 +101,7 @@ export class ShotSetupEditor {
     }
     for (const g of this.layer.children) if (g.localName === 'g') g.classList.add('setup-item');
     this.dirty = false;
+    this.history.reset();
   }
 
   drawGrid() {
@@ -111,7 +127,17 @@ export class ShotSetupEditor {
     this.dirty = false;
   }
 
-  changed() { if (!this.dirty) { this.dirty = true; this.app.onEditorDirty(this); } }
+  markDirty() { if (!this.dirty) { this.dirty = true; this.app.onEditorDirty(this); } }
+
+  /** Record a history step (a drag records one step when it ends). */
+  changed() {
+    this.markDirty();
+    if (!this._dragging) this.history.commit();
+  }
+
+  undo() { if (editingText(this.el)) document.execCommand('undo'); else this.history.undo(); }
+  redo() { if (editingText(this.el)) document.execCommand('redo'); else this.history.redo(); }
+
 
   /* ---- editing ---- */
 
@@ -198,11 +224,17 @@ export class ShotSetupEditor {
     this.el.focus();
     const start = this.point(e);
     const t0 = parseTransform(g.getAttribute('transform'));
+    this._dragging = true;
     const move = (ev) => {
       const p = this.point(ev);
       this.transform(g, (t) => { t.x = t0.x + p.x - start.x; t.y = t0.y + p.y - start.y; });
     };
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      this._dragging = false;
+      this.history.commit();
+    };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   }

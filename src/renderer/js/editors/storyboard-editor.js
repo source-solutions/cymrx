@@ -12,6 +12,7 @@
  */
 import { Media, IMAGE_EXTENSIONS } from '../media.js';
 import { NS } from '../rdf.js';
+import { History, editingText } from '../history.js';
 
 export const SHOT_TYPES = ['', 'EXTREME WIDE SHOT', 'VERY WIDE SHOT', 'WIDE', 'MEDIUM WIDE', 'MEDIUM', 'MEDIUM CLOSE UP',
   'CLOSE UP', 'EXTREME CLOSE UP', 'TWO SHOT', 'OVER THE SHOULDER', 'POV', 'INSERT', 'ESTABLISHING', 'AERIAL', 'TRACKING'];
@@ -71,6 +72,11 @@ export class StoryboardEditor {
     this.model = { title: '', sequences: [] };
     this.urls = new Map();
     this.el = h('div', 'sb-desk');
+    this.history = new History(() => JSON.stringify(this.model), (s) => {
+      this.model = JSON.parse(s);
+      this.markDirty();
+      this.render();
+    });
   }
 
   async load() {
@@ -79,6 +85,7 @@ export class StoryboardEditor {
     this.model = parseStoryboard(xml);
     if (!this.model.sequences.length) this.model.sequences.push({ id: genId(), title: 'Sequence 1', shots: [] });
     this.resolveImages();
+    this.history.reset();
     await this.render();
   }
 
@@ -126,10 +133,19 @@ export class StoryboardEditor {
     this.dirty = false;
   }
 
-  changed() {
+  markDirty() {
     if (!this.dirty) { this.dirty = true; this.app.onEditorDirty(this); }
     this.app.renderStats?.();
   }
+
+  changed() {
+    this.markDirty();
+    this.history.commit();
+  }
+
+  undo() { if (editingText(this.el)) document.execCommand('undo'); else this.history.undo(); }
+  redo() { if (editingText(this.el)) document.execCommand('redo'); else this.history.redo(); }
+
 
   async imageURL(r) {
     if (!r) return null;

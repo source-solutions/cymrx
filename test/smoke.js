@@ -437,6 +437,47 @@ async function run(win) {
   if (cal.events !== 1 || cal.shoot !== 5) throw new Error('calendar wrong');
   await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
 
+  /* ---------------- undo in visual editors ---------------- */
+  const undoCheck = await js(`${E}.then(async a => {
+    const p = a.project; const t = p.tree(); const find = (title) => t.find(n => p.docTitle(n.res) === title).res;
+    const count = (ed) => ed.model.sequences.map(s => s.shots.length).join(',');
+    const out = {};
+    // Storyboard: delete a shot, undo, redo, undo.
+    await a.openDocument(find('Boards')); let ed = a.active.editor;
+    const before = count(ed);
+    ed.model.sequences[0].shots.splice(0, 1); ed.changed(); await ed.render();
+    out.sbDeleted = count(ed);
+    a.command('undo'); out.sbUndo = count(ed);
+    a.command('redo'); out.sbRedo = count(ed);
+    a.command('undo'); out.sbFinal = count(ed); out.sbBefore = before;
+    // Text-field guard: undo while a description is focused leaves the model alone.
+    const ta = document.querySelector('.editor-host:not([hidden]) .sb-title'); ta.focus();
+    a.command('undo'); out.sbGuard = count(ed); ta.blur();
+    // Shot setup: add a symbol, undo; a drag is one step.
+    await a.openDocument(find('Setup A')); ed = a.active.editor;
+    const items0 = ed.layer.children.length;
+    ed.add('light'); out.setupAdded = ed.layer.children.length;
+    a.command('undo'); out.setupUndo = ed.layer.children.length; out.setupItems0 = items0;
+    const g = ed.layer.children[0]; const t0 = g.getAttribute('transform');
+    ed._dragging = true; for (let i = 1; i <= 5; i++) ed.transform(g, tt => { tt.x += 10; });
+    ed._dragging = false; ed.history.commit();
+    const moved = ed.layer.children[0].getAttribute('transform');
+    a.command('undo'); out.dragUndo = ed.layer.children[0].getAttribute('transform') === t0 && moved !== t0;
+    // Stripboard: unschedule a scene, undo.
+    await a.openDocument(find('Shoot')); ed = a.active.editor;
+    const n0 = ed.schedule.sceneEvents().length;
+    ed.schedule.unschedule(ed.schedule.sceneEvents()[0].value('X-CELTX-SCENE')); ed.changed(); ed.render();
+    out.schedRemoved = ed.schedule.sceneEvents().length;
+    a.command('undo'); out.schedUndo = ed.schedule.sceneEvents().length; out.sched0 = n0;
+    out.stripsShown = document.querySelectorAll('.editor-host:not([hidden]) .strip').length;
+    return out; })`);
+  log('undo:', JSON.stringify(undoCheck));
+  const u = undoCheck;
+  if (u.sbUndo !== u.sbBefore || u.sbRedo !== u.sbDeleted || u.sbFinal !== u.sbBefore || u.sbGuard !== u.sbBefore) throw new Error('storyboard undo wrong');
+  if (u.setupAdded !== u.setupItems0 + 1 || u.setupUndo !== u.setupItems0 || !u.dragUndo) throw new Error('shot setup undo wrong');
+  if (u.schedRemoved !== u.sched0 - 1 || u.schedUndo !== u.sched0 || u.stripsShown !== 9) throw new Error('stripboard undo wrong');
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
+
   /* ---------------- milestone 7 ---------------- */
   const prefs = await js(`(async () => { const a = await window.cymrx.prefs.set({ theme: 'dark', autosaveMinutes: 1, defaultPaper: 'A4' });
     const b = await window.cymrx.prefs.set({ theme: 'neon', autosaveMinutes: 7 }); const c = await window.cymrx.prefs.get();

@@ -96,7 +96,9 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
 
 ## Known gaps after M7
 
-- Undo in storyboards, shot setups and the stripboard.
+- Undo in the production calendar and catalog forms (storyboards, shot
+  setups and the stripboard have undo/redo).
+
 - Translation covers the main UI surfaces only; dialogs and editor panels
   are English.
 - Audio-visual scripts print their two columns sequentially.

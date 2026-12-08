@@ -8,6 +8,7 @@ import { Schedule, stripColour, parseEighths, dayOutOfDays, keyToDate, dateToKey
 import { Catalog } from '../catalog.js';
 import { NS, lit } from '../rdf.js';
 import { formatEighths } from './script-report.js';
+import { History, editingText } from '../history.js';
 
 const h = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -30,6 +31,11 @@ export class StripboardEditor {
     this.schedule = new Schedule('');
     this.scenes = new Map(); // scene res -> info
     this.el = h('div', 'strip-desk');
+    this.history = new History(() => this.schedule.serialize(), (s) => {
+      this.schedule = new Schedule(s);
+      this.markDirty();
+      this.render();
+    });
   }
 
   async load() {
@@ -41,6 +47,7 @@ export class StripboardEditor {
       const today = dateToKey(new Date());
       this.schedule.setRange(today, addDays(today, 4));
     }
+    this.history.reset();
     this.render();
   }
 
@@ -63,10 +70,19 @@ export class StripboardEditor {
     this.dirty = false;
   }
 
-  changed() {
+  markDirty() {
     if (!this.dirty) { this.dirty = true; this.app.onEditorDirty(this); }
     this.app.renderStats?.();
   }
+
+  changed() {
+    this.markDirty();
+    this.history.commit();
+  }
+
+  undo() { if (editingText(this.el)) document.execCommand('undo'); else this.history.undo(); }
+  redo() { if (editingText(this.el)) document.execCommand('redo'); else this.history.redo(); }
+
 
   /** Cast ID numbers: order of first appearance in the scripts. */
   castIds() {
