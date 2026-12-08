@@ -36,7 +36,7 @@ Packages are built with electron-builder; output goes to `dist/`. Build each
 platform on that platform (electron-builder's cross-platform helpers do not
 run on Apple Silicon Macs). Each `npm run dist:*` command builds both Intel
 and ARM; to build just one, run electron-builder directly with `--arm64` or
-`--x64` (the macOS section below has examples).
+`--x64` (the platform sections below have examples).
 
 | Platform | Command | Output |
 |---|---|---|
@@ -180,6 +180,63 @@ Things to know:
 Windows signing uses `CSC_LINK`/`CSC_KEY_PASSWORD` (or `WIN_CSC_LINK` and
 `WIN_CSC_KEY_PASSWORD`) the same way as macOS; see
 https://www.electron.build/code-signing.
+
+### Building for Linux
+
+Build on Linux. Builds have been made with Node 24 and npm 11 on Debian 12
+ARM64. You need:
+
+- **Node.js and npm.** Use your distribution's package, or, without root,
+  unpack the official build from https://nodejs.org into your home folder
+  (for example `~/.local/node`) and add its `bin` folder to `PATH`.
+- **`ar`, from binutils**, to build `.deb` packages (`sudo apt install
+  binutils` on Debian and Ubuntu). AppImages build without it.
+
+Run `npm install` first.
+
+```sh
+# AppImages and .debs for x64 and ARM64
+npm run dist:linux
+
+# One architecture only
+npx electron-builder --linux deb AppImage --arm64   # ARM64
+npx electron-builder --linux deb AppImage --x64     # x64
+
+# One package type only
+npx electron-builder --linux AppImage --arm64
+
+# Just the app, no package (for this machine's architecture)
+npm run pack
+```
+
+Output in `dist/`:
+
+| File | What it is |
+|---|---|
+| `cymrx_<version>_arm64.deb` | Debian/Ubuntu package for ARM64; installs to `/opt/Cymrx` |
+| `cymrx_<version>_amd64.deb` | The same for x64 |
+| `Cymrx-<version>-arm64.AppImage` | Single-file ARM64 app, runnable without installing |
+| `Cymrx-<version>.AppImage` | x64 AppImage (no architecture in the name) |
+| `linux-arm64-unpacked/cymrx` | The ARM64 app itself |
+| `linux-unpacked/cymrx` | The x64 app itself |
+
+To install a `.deb`, run `sudo apt install ./dist/cymrx_<version>_arm64.deb`.
+apt pulls in the libraries it depends on.
+
+Things to know:
+
+- **Quit Cymrx before rebuilding**, for the same reason as on macOS.
+- **"Need executable 'ar' to convert dir to deb"** means binutils is
+  missing. Install it, or build only the AppImage.
+- **AppImages need FUSE.** If an AppImage won't start and the error mentions
+  FUSE, install `libfuse2`, or run it with `--appimage-extract-and-run`.
+- **GPU errors in the terminal.** On machines without GPU acceleration
+  (virtual machines, for example), Electron may log "Exiting GPU process due
+  to errors during initialization". The app keeps running without GPU
+  acceleration.
+- **Builds for the other architecture** (x64 on an ARM64 machine, or the
+  reverse) have not been tested. Test them on matching hardware before
+  release.
 
 ## Script import and export
 
