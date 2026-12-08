@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const invoke = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
 
@@ -28,12 +28,19 @@ contextBridge.exposeInMainWorld('cymrx', {
     removeFile: invoke('project:remove-file'),
     list: invoke('project:list'),
     fileURL: invoke('project:file-url'),
+    stat: invoke('project:stat'),
+    exportFile: invoke('project:export-file'),
+    openWithDefaultApp: invoke('project:open-default'),
+  },
+  shell: {
+    openExternal: invoke('shell:open-external'),
   },
   files: {
     readText: invoke('file:read-text'),
     writeText: invoke('file:write-text'),
   },
   printToPDF: invoke('print:pdf'),
+  pathForFile: (file) => webUtils.getPathForFile(file),
   onMenu(fn) {
     ipcRenderer.on('menu', (e, cmd, ...args) => fn(cmd, ...args));
   },

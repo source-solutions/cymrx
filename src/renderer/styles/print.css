@@ -21,3 +21,9 @@
   body { display: block !important; overflow: visible !important; height: auto !important; background: #fff !important; }
   #print-root { display: block; }
 }
+
+.rich-print { font: 12pt/1.55 Georgia, "Times New Roman", serif; color: #000; }
+.rich-print h1 { font-size: 20pt; margin: 0 0 .6em; }
+.rich-print p { margin: 0 0 .7em; }
+.rich-print.kind-outline { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 11pt; }
+@media print { .rich-print h1, .rich-print h2, .rich-print h3 { break-after: avoid; } }

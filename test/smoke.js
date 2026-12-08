@@ -38,8 +38,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function run(win) {
   const js = async (code) => {
-    const r = await win.webContents.executeJavaScript(
-      `Promise.resolve().then(() => (${code})).then(v => ({ok: true, v}), e => ({ok: false, e: String(e && e.stack || e)}))`, true);
+    let r;
+    try {
+      r = await win.webContents.executeJavaScript(
+        `Promise.resolve().then(() => (${code})).then(v => ({ok: true, v}), e => ({ok: false, e: String(e && e.stack || e)}))`, true);
+    } catch (err) {
+      try { new Function(`return (${code})`); } catch (syn) { throw new Error(`syntax error in snippet: ${syn.message}\n${code.slice(0, 300)}`); }
+      throw new Error(`snippet failed: ${code.slice(0, 300)}`);
+    }
     if (!r.ok) throw new Error('renderer: ' + r.e);
     return r.v;
   };
@@ -183,6 +189,71 @@ async function run(win) {
   fs.copyFileSync(pdf, path.join(os.tmpdir(), 'cymrx-smoke.pdf'));
   fs.unlinkSync(pdf);
 
+  /* ---------------- milestone 3 ---------------- */
+  const scriptRes = await js(`${E}.then(a => a.active.res)`);
+  // Text document: type, bold, sanitized paste.
+  const textRes = await js(`${E}.then(async a => { const r = a.project.addDocument('TextDocument', 'Notes'); await a.openDocument(r); return r; })`);
+  await sleep(300);
+  await js(`${E}.then(a => { const ed = a.active.editor; ed.page.innerHTML = '<h1>Draft notes</h1><p><br></p>'; ed.page.focus();
+    const p = ed.page.querySelector('p'); const r = document.createRange(); r.setStart(p, 0); r.collapse(true);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r); })`);
+  await type('Plain words ');
+  await key('B', ['meta']);
+  await type('bold words');
+  await key('B', ['meta']);
+  await sleep(100);
+  // Simulate pasting hostile HTML through the paste handler.
+  await js(`${E}.then(a => { const ed = a.active.editor; const dt = new DataTransfer();
+    dt.setData('text/html', '<p style="color: red; position: fixed; background: url(http://x/y)">Pasted <b>ok</b></p><script>window.__pwned=1<\/script><img src=x onerror="window.__pwned=2"><iframe src="https://example.com"></iframe><a href="javascript:alert(1)">bad link</a><a href="https://example.com">good link</a>');
+    ed.page.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })`);
+  await sleep(200);
+  const rich = await js(`${E}.then(a => { const pg = a.active.editor.page; return {
+    html: pg.innerHTML, pwned: window.__pwned || 0,
+    bold: !!pg.querySelector('[style*="font-weight: bold"], b, strong'),
+    scripts: pg.querySelectorAll('script,iframe,img,[onerror]').length,
+    jsLinks: [...pg.querySelectorAll('a')].filter(x => /^javascript/i.test(x.getAttribute('href') || '')).length,
+    goodLinks: pg.querySelectorAll('a[href^="https://example.com"]').length,
+    badStyle: /position|url[(]/.test(pg.innerHTML) }; })`);
+  log('rich text:', JSON.stringify({ bold: rich.bold, scripts: rich.scripts, jsLinks: rich.jsLinks, goodLinks: rich.goodLinks, badStyle: rich.badStyle, pwned: rich.pwned }));
+  if (!rich.bold) throw new Error('bold formatting not applied');
+  if (rich.scripts || rich.jsLinks || rich.badStyle || rich.pwned) throw new Error('sanitizer let unsafe content through: ' + rich.html);
+  if (rich.goodLinks !== 1) throw new Error('safe link was dropped');
+  if (!rich.html.includes('Plain words')) throw new Error('typed text missing');
+
+  // Outline with cards; reorder first card to last.
+  await js(`${E}.then(async a => { const r = a.project.addDocument('OutlineDocument', 'Beat Outline'); await a.openDocument(r);
+    a.active.editor.page.innerHTML = '<ul><li>Opening<ul><li>meet the crew</li></ul></li><li>Middle</li><li>Ending</li></ul>';
+    a.active.editor.changed(); a.showOutlineCards(a.active.editor); a.active.cards.move(0, 2); })`);
+  const order = await js(`[...document.querySelectorAll('.editor-host:not([hidden]) .outline-card .title')].map(t => t.textContent)`);
+  log('outline cards:', order.join(' | '));
+  if (order.join('|') !== 'Middle|Ending|Opening') throw new Error('outline card reorder failed');
+
+  // Character outline.
+  await js(`${E}.then(async a => { const r = a.project.addDocument('CharacterOutlineDocument', 'Characters'); await a.openDocument(r);
+    a.active.editor.add(); })`);
+  await sleep(200);
+  await js(`${E}.then(a => { const n = document.querySelector('.editor-host:not([hidden]) .char-name'); n.value = 'Tess Marlow'; n.dispatchEvent(new Event('change'));
+    const d = document.querySelector('.editor-host:not([hidden]) .char-desc'); d.value = 'Runs the workshop.'; d.dispatchEvent(new Event('change')); })`);
+
+  // Bookmark.
+  await js(`${E}.then(async a => { const r = a.project.addDocument('BookmarkDocument', 'Reference'); a.project.g.set(r, 'http://purl.org/dc/elements/1.1/source', {t:'l', v:'https://example.com/ref'}); await a.openDocument(r); })`);
+  const bm = await js(`!document.querySelector('.editor-host:not([hidden]) .item-actions button.primary').disabled`);
+  if (!bm) throw new Error('bookmark open button disabled for https URL');
+
+  // Attached files: a text file (previewed as text, not HTML) and an .app-like name.
+  const att = path.join(os.tmpdir(), `cymrx-attach-${process.pid}.txt`);
+  fs.writeFileSync(att, 'Location notes <b>not html</b>\n');
+  await js(`${E}.then(a => a.addFile(${JSON.stringify(att)}, 'Location notes'))`);
+  await sleep(400);
+  const pre = await js(`(() => { const p = document.querySelector('.editor-host:not([hidden]) .text-preview'); return p ? [p.textContent, p.querySelector('b') ? 1 : 0] : null })()`);
+  log('attachment preview:', JSON.stringify(pre));
+  if (!pre || !pre[0].includes('<b>not html</b>') || pre[1]) throw new Error('text attachment preview wrong');
+  const guard2 = await js(`${E}.then(a => window.cymrx.project.openWithDefaultApp(a.project.workdir, 'Evil.app'))`);
+  if (!/does not open programs/.test(guard2 || '')) throw new Error('executable guard did not block .app');
+  fs.unlinkSync(att);
+  await js(`${E}.then(a => a.activate(arguments[0]))`.replace('arguments[0]', JSON.stringify(scriptRes)));
+  await sleep(200);
+
   const beforeSave = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
   // Save a copy and verify the archive.
   await js(`import('./js/app.js').then(async m => { const a = m.default; const api = window.cymrx;
@@ -206,6 +277,18 @@ async function run(win) {
   const reNotes = await js(`document.querySelectorAll('.editor-host:not([hidden]) span.note').length`);
   const reRev = await js(`document.querySelectorAll('.editor-host:not([hidden]) span[revision]').length`);
   if (reNotes !== 1 || reRev < 1) throw new Error('notes/revisions lost on save');
+  const m3check = await js(`${E}.then(async a => { const p = a.project; const t = p.tree();
+    const find = (type) => t.find(n => p.doctype(n.res) === type)?.res;
+    const text = find('TextDocument'); await a.openDocument(text); await new Promise(r => setTimeout(r, 300));
+    const th = a.active.editor.page.innerHTML;
+    const textOk = th.includes('bold words') && a.active.editor.page.querySelectorAll('a').length === 1;
+    const chars = find('CharacterOutlineDocument'); await a.openDocument(chars); await new Promise(r => setTimeout(r, 300));
+    const charOk = [...document.querySelectorAll('.editor-host:not([hidden]) .char-name')].some(n => n.value === 'Tess Marlow');
+    const bm = find('BookmarkDocument');
+    const ext = find('ExternalDocument');
+    return { textOk, charOk, bookmark: p.g.str(bm, 'http://purl.org/dc/elements/1.1/source'), extFile: p.localFile(ext) }; })`);
+  log('after reopen:', JSON.stringify(m3check));
+  if (!m3check.textOk || !m3check.charOk || m3check.bookmark !== 'https://example.com/ref' || !m3check.extFile) throw new Error('M3 content lost on save');
 
   await win.webContents.capturePage().then((img) =>
     fs.writeFileSync(path.join(os.tmpdir(), 'cymrx-smoke.png'), img.toPNG()));

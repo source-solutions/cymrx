@@ -10,6 +10,9 @@ import { ScriptEditor, REVISION_COLOURS } from './editors/script-editor.js';
 import { ScriptCards } from './editors/script-cards.js';
 import { scriptReport, renderReport } from './editors/script-report.js';
 import { renderPrint } from './print.js';
+import { RichTextEditor, OutlineCards } from './editors/rich-text-editor.js';
+import { CharacterOutlineEditor, BookmarkEditor, ExternalFileEditor, isWebURL } from './editors/item-editors.js';
+import { NS, lit } from './rdf.js';
 import { PAPER } from './pagination.js';
 import { parseFountain, toFountain } from './importer.js';
 
@@ -93,6 +96,20 @@ class App {
     $('#start-open').addEventListener('click', () => this.openDialog());
     $('#project-title').addEventListener('dblclick', () => this.renameProject());
     const tree = $('#tree');
+    const lib = $('#library');
+    lib.addEventListener('dragover', (e) => {
+      if (this.project && e.dataTransfer.types.includes('Files')) { e.preventDefault(); lib.classList.add('file-drop'); }
+    });
+    lib.addEventListener('dragleave', (e) => { if (!lib.contains(e.relatedTarget)) lib.classList.remove('file-drop'); });
+    lib.addEventListener('drop', async (e) => {
+      lib.classList.remove('file-drop');
+      if (!this.project || !e.dataTransfer.files.length) return;
+      e.preventDefault();
+      for (const f of e.dataTransfer.files) {
+        const path = api.pathForFile(f);
+        if (path) await this.addFile(path, f.name);
+      }
+    });
     tree.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && this.selected) { e.preventDefault(); this.renameItem(this.selected); }
       if ((e.key === 'Backspace' || e.key === 'Delete') && this.selected) { e.preventDefault(); this.deleteSelected(); }
@@ -124,14 +141,17 @@ class App {
       case 'print': return this.exportPDF();
       case 'page-setup': return ed instanceof ScriptEditor && this.pageSetupDialog(ed);
       case 'dual': return ed instanceof ScriptEditor && ed.toggleDual();
-      case 'note': return ed instanceof ScriptEditor && this.insertNoteDialog(ed);
+      case 'note': return (ed instanceof ScriptEditor || ed instanceof RichTextEditor) && this.insertNoteDialog(ed);
       case 'omit': return ed instanceof ScriptEditor && ed.toggleOmit();
       case 'lock': return ed instanceof ScriptEditor && (ed.setLocked(!ed.isLocked), this.renderToolbar());
       case 'revision-create': return ed instanceof ScriptEditor && this.createRevisionDialog(ed);
       case 'revision-marks': return ed instanceof ScriptEditor && ed.setRevisionMarksVisible(!!args[0]);
       case 'revision-clear': return ed instanceof ScriptEditor && this.clearRevisionMarks(ed);
       case 'revision-mode': return ed instanceof ScriptEditor && this.createRevisionDialog(ed);
-      case 'cards': return ed instanceof ScriptEditor && this.toggleCards(ed);
+      case 'cards':
+        if (ed instanceof RichTextEditor && ed.kind === 'outline') return this.active.view === 'cards' ? this.showRichView(ed) : this.showOutlineCards(ed);
+        return ed instanceof ScriptEditor && this.toggleCards(ed);
+      case 'add-file': return this.addFile();
       case 'report': return ed instanceof ScriptEditor && this.showReport(ed);
       case 'import': return this.importScript();
       case 'export': return this.exportScript();
@@ -315,9 +335,9 @@ class App {
   async renameItem(res) {
     const v = await this.prompt('Rename', 'Title', this.project.docTitle(res));
     if (v) {
-      this.project.setDocTitle(res, v);
+      this.renameDocument(res, v);
       const e = this.editors.get(res);
-      if (e) { e.tab.querySelector('.label').textContent = v; e.editor.renderTitlePage?.(); e.editor.markDirty?.(); }
+      if (e) { e.editor.renderTitlePage?.(); e.editor.markDirty?.(); }
     }
   }
 
@@ -339,7 +359,7 @@ class App {
     const dlg = $('#dlg-add');
     const grid = $('#add-grid');
     let chosen = DOCTYPES[0];
-    const types = DOCTYPES.filter((d) => !['ScriptReportDocument', 'CatalogDocument', 'BookmarkDocument', 'ExternalDocument'].includes(d.id));
+    const types = DOCTYPES.filter((d) => !['ScriptReportDocument', 'CatalogDocument'].includes(d.id));
     grid.replaceChildren(...types.map((d, i) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -360,9 +380,37 @@ class App {
     const result = await new Promise((r) => dlg.addEventListener('close', () => r(dlg.returnValue), { once: true }));
     const title = $('#add-title').value.trim();
     if (result !== 'ok' || !title) return;
+    if (chosen.id === 'ExternalDocument') return this.addFile(null, title);
+    let url = null;
+    if (chosen.id === 'BookmarkDocument') {
+      url = await this.prompt('Add Bookmark', 'Address', 'https://');
+      if (!url) return;
+      if (!/^[a-z]+:/i.test(url)) url = 'https://' + url;
+      if (!isWebURL(url)) return this.toast('Only http:// and https:// addresses can be bookmarked.');
+    }
     const res = this.project.addDocument(chosen.id, title, this.targetFolder());
+    if (url) this.project.g.set(res, NS.DC + 'source', lit(url));
     this.select(res);
     this.openDocument(res);
+  }
+
+  /** Attach a file to the project (from a path, or ask for one). */
+  async addFile(srcPath, title) {
+    const p = this.project;
+    if (!p) return;
+    const src = srcPath || await api.dialogs.openFile([]);
+    if (!src) return;
+    const name = await api.project.importFile(p.workdir, src);
+    const res = p.addDocument('ExternalDocument', title || src.split(/[\\/]/).pop(), this.targetFolder());
+    p.setLocalFile(res, name);
+    this.select(res);
+    this.openDocument(res);
+  }
+
+  renameDocument(res, title) {
+    this.project.setDocTitle(res, title);
+    const e = this.editors.get(res);
+    if (e) e.tab.querySelector('.label').textContent = title;
   }
 
   async deleteSelected() {
@@ -400,7 +448,13 @@ class App {
     if (p.isFolder(res)) return;
     const type = p.doctype(res);
     let editor;
-    if (DOCTYPE_MODE[type]) editor = new ScriptEditor({ app: this, project: p, res, mode: DOCTYPE_MODE[type] });
+    const args = { app: this, project: p, res };
+    if (DOCTYPE_MODE[type]) editor = new ScriptEditor({ ...args, mode: DOCTYPE_MODE[type] });
+    else if (type === 'TextDocument') editor = new RichTextEditor({ ...args, kind: 'text' });
+    else if (type === 'OutlineDocument') editor = new RichTextEditor({ ...args, kind: 'outline' });
+    else if (type === 'CharacterOutlineDocument') editor = new CharacterOutlineEditor(args);
+    else if (type === 'BookmarkDocument') editor = new BookmarkEditor(args);
+    else if (type === 'ExternalDocument') editor = new ExternalFileEditor(args);
     else editor = new PlaceholderEditor(p, res, type);
 
     const host = document.createElement('div');
@@ -439,6 +493,7 @@ class App {
     this.renderToolbar();
     this.renderSceneNav();
     if (entry.view === 'cards') entry.cards?.render();
+    else if (entry.editor instanceof RichTextEditor) requestAnimationFrame(() => entry.editor.focus());
     else requestAnimationFrame(() => { entry.editor.focus?.(); entry.editor.paginate?.(); });
   }
 
@@ -488,6 +543,7 @@ class App {
     bar.replaceChildren();
     const entry = this.active;
     const ed = entry?.editor;
+    if (ed instanceof RichTextEditor) return this.renderRichToolbar(bar, entry);
     if (!(ed instanceof ScriptEditor)) return;
     const mk = (label, fn, title) => {
       const b = document.createElement('button');
@@ -538,6 +594,56 @@ class App {
     this.renderStats();
   }
 
+  renderRichToolbar(bar, entry) {
+    const ed = entry.editor;
+    const mk = (label, fn, title) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = title || label;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    if (ed.kind === 'outline') {
+      const seg = document.createElement('div');
+      seg.className = 'segmented';
+      const bText = mk('Outline', () => this.showRichView(ed));
+      const bCards = mk('Cards', () => this.showOutlineCards(ed));
+      (entry.view === 'cards' ? bCards : bText).classList.add('on');
+      seg.append(bText, bCards);
+      bar.append(seg);
+    }
+    if (entry.view !== 'cards') ed.buildToolbar(bar, mk);
+    const grow = document.createElement('span'); grow.className = 'grow';
+    const stat = document.createElement('span'); stat.className = 'stat'; stat.id = 'script-stats';
+    bar.append(mk('Note', () => this.insertNoteDialog(ed), 'Insert note'), mk('PDF', () => this.exportPDF(), 'Export PDF'), grow, stat);
+    this.renderStats();
+    ed.syncToolbar?.();
+  }
+
+  onRichSelectionChanged(ed) {
+    if (this.active?.editor === ed) ed.syncToolbar();
+  }
+
+  showOutlineCards(ed) {
+    const entry = this.active;
+    if (!entry || entry.editor !== ed) return;
+    if (!entry.cards) { entry.cards = new OutlineCards(ed); entry.host.append(entry.cards.el); }
+    entry.cards.render();
+    ed.el.hidden = true;
+    entry.cards.el.hidden = false;
+    entry.view = 'cards';
+    this.renderToolbar();
+  }
+
+  showRichView(ed, target) {
+    const entry = [...this.editors.values()].find((e) => e.editor === ed);
+    if (!entry) return;
+    if (entry.cards) entry.cards.el.hidden = true;
+    ed.el.hidden = false;
+    entry.view = 'text';
+    if (this.active === entry) this.renderToolbar();
+    requestAnimationFrame(() => { if (target) target.scrollIntoView({ block: 'center' }); ed.focus(); });
+  }
+
   showCards(ed) {
     const entry = this.active;
     if (!entry || entry.editor !== ed) return;
@@ -570,6 +676,11 @@ class App {
   renderStats() {
     const ed = this.active?.editor;
     const el = $('#script-stats');
+    if (el && ed instanceof RichTextEditor) {
+      const s = ed.stats();
+      el.textContent = `${s.words} words · ${s.chars} characters`;
+      return;
+    }
     if (!el || !(ed instanceof ScriptEditor)) return;
     const s = ed.stats();
     el.textContent = `${MODES[ed.mode].name} · ${s.pages} page${s.pages === 1 ? '' : 's'} · ${s.scenes} scene${s.scenes === 1 ? '' : 's'} · ${s.words} words`;
@@ -650,7 +761,8 @@ class App {
   }
 
   async insertNoteDialog(ed) {
-    if (!ed.currentParagraph()) return this.toast('Place the cursor in the script first.');
+    const inDoc = ed.currentParagraph ? ed.currentParagraph() : (window.getSelection().rangeCount && ed.page.contains(window.getSelection().anchorNode));
+    if (!inDoc) return this.toast('Place the cursor in the document first.');
     const sel = window.getSelection();
     const range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
     const v = await this.formDialog('Script Note', [['text', 'Note', '', null, 'textarea']]);
@@ -684,7 +796,7 @@ class App {
 
   async findDialog() {
     const ed = this.active?.editor;
-    if (!(ed instanceof ScriptEditor)) return;
+    if (!ed?.find) return;
     const v = await this.formDialog('Find and Replace', [['find', 'Find', ''], ['replace', 'Replace with (optional)', '']]);
     if (!v || !v.find) return;
     if (v.replace) this.toast(`Replaced ${ed.find(v.find, { replace: v.replace, all: true })} occurrence(s).`);
@@ -716,7 +828,8 @@ class App {
 
   async exportPDF() {
     const ed = this.active?.editor;
-    if (!(ed instanceof ScriptEditor)) return this.toast('Open a script to export it as PDF.');
+    if (ed instanceof RichTextEditor) return this.exportRichPDF(ed);
+    if (!(ed instanceof ScriptEditor)) return this.toast('Open a script or text document to export it as PDF.');
     const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
     if (!file) return;
     const opts = this.printOptions(ed);
@@ -734,6 +847,27 @@ class App {
     } finally {
       host.replaceChildren();
     }
+  }
+
+  async exportRichPDF(ed) {
+    const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
+    if (!file) return;
+    const wrap = document.createElement('div');
+    wrap.className = `rich-print kind-${ed.kind}`;
+    wrap.append(...ed.printHTML().childNodes);
+    const host = $('#print-root');
+    host.replaceChildren(wrap);
+    try {
+      await api.printToPDF(file, {
+        pageSize: 'Letter',
+        margins: { top: 1, bottom: 1, left: 1, right: 1 },
+        displayHeaderFooter: true,
+        headerTemplate: '<div></div>',
+        footerTemplate: '<div style="width:100%;text-align:center;font:9pt Georgia,serif;color:#555"><span class="pageNumber"></span></div>',
+        printBackground: true,
+      });
+      this.toast('PDF exported');
+    } finally { host.replaceChildren(); }
   }
 
   async importScript() {

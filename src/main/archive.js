@@ -122,6 +122,24 @@ function fileURL(workdir, name) {
   return pathToFileURL(resolveIn(workdir, name)).href;
 }
 
+async function stat(workdir, name) {
+  try {
+    const st = await fs.promises.stat(resolveIn(workdir, name));
+    return st.isFile() ? { size: st.size, mtime: st.mtimeMs } : null;
+  } catch { return null; }
+}
+
+async function exportFile(workdir, name, dest) {
+  await fs.promises.copyFile(resolveIn(workdir, name), dest);
+}
+
+/* Files that would run code if handed to the OS "open" action. */
+const UNSAFE_OPEN = /\.(app|command|tool|sh|bash|zsh|csh|ksh|py|pl|rb|js|jar|exe|com|bat|cmd|msi|ps1|vbs|scr|pif|lnk|scpt|applescript|workflow|terminal|pkg|mpkg|action|dylib|so|bundle|plugin|kext|prefpane|webloc|inetloc|fileloc|url|desktop)$/i;
+
+function canOpenExternally(name) {
+  return !UNSAFE_OPEN.test(name);
+}
+
 function cleanupAll() {
   for (const d of workdirs) {
     try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -132,4 +150,5 @@ function cleanupAll() {
 module.exports = {
   extract, pack, createWorkdir, readText, writeText, readBinary,
   importFile, removeFile, list, fileURL, cleanupAll, safeName,
+  stat, exportFile, canOpenExternally, resolveIn,
 };

@@ -43,8 +43,16 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
       spellcheck suggestions; index-card view (synopsis/colour stored on
       `cx:Scene` records); script report (scenes with page/eighths, cast,
       locations). *Deferred:* locked pages (A-pages) — moved to M6.
-- [ ] **M3 — Writing tools**: Text/Novel editor, Outline (+ cards), Character
-      outline, Bookmarks, External files and the media viewer.
+- [x] **M3 — Writing tools**: rich-text editor for Text/Novel and Outline
+      documents (Celtx-compatible HTML with inline CSS formatting; paragraph
+      styles, fonts, sizes, colour, lists, indent, alignment, notes, find,
+      word count, PDF export) with an allow-list sanitizer for opened and
+      pasted HTML; outline card view (drag to reorder top-level items);
+      character outline (cards with name, description and portrait in
+      `cx:characters`); bookmarks (`dc:source`, http/https only); attached
+      files with inline preview (images, audio, video, text-as-plain-text),
+      export/replace, drag-from-Finder, and an open-with-default-app guard
+      that refuses programs and scripts.
 - [ ] **M4 — Catalog and breakdown**: master catalog and the 30+ item types
       (Cast, Props, Wardrobe, Locations …) with their forms, tagging script text
       for breakdown (department colours), scene details and breakdown sheets.

@@ -104,6 +104,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Add Item…', accelerator: 'CmdOrCtrl+Shift+A', click: () => send('add-document') },
         { label: 'Add Folder…', click: () => send('add-folder') },
+        { label: 'Attach File…', click: () => send('add-file') },
         { type: 'separator' },
         { label: 'Save Project', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
         { label: 'Save Project As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('save-as') },
@@ -250,6 +251,22 @@ ipcMain.handle('project:remove-file', async (e, workdir, name) =>
 ipcMain.handle('project:list', async (e, workdir) => archive.list(workdir));
 ipcMain.handle('project:file-url', async (e, workdir, name) =>
   archive.fileURL(workdir, name));
+
+ipcMain.handle('project:stat', async (e, workdir, name) => archive.stat(workdir, name));
+ipcMain.handle('project:export-file', async (e, workdir, name, dest) => archive.exportFile(workdir, name, dest));
+ipcMain.handle('project:open-default', async (e, workdir, name) => {
+  if (!archive.canOpenExternally(name))
+    return 'For safety, Cymrx does not open programs or scripts attached to a project. Export a copy instead.';
+  const err = await shell.openPath(archive.resolveIn(workdir, name));
+  return err || null;
+});
+ipcMain.handle('shell:open-external', async (e, url) => {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  await shell.openExternal(u.href);
+  return true;
+});
 
 ipcMain.handle('file:read-text', async (e, p) => fs.promises.readFile(p, 'utf8'));
 ipcMain.handle('file:write-text', async (e, p, text) => fs.promises.writeFile(p, text, 'utf8'));
