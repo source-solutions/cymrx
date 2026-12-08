@@ -104,6 +104,8 @@ Revisions (view, restore, delete archived drafts); user templates;
 calendar month/week/day views, repeating events and to-dos; undo in all
 editors; side-by-side audio-visual printing; A4 for all PDFs.
 
+Beyond 2.9.7: Final Draft (.fdx) and Fountain import/export.
+
 Remaining differences:
 - BBC (UK) script format and the shot-list output from the PDF options.
 - Find-character, print preview and the per-scene script sidebar.

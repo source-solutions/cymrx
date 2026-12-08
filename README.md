@@ -69,6 +69,16 @@ certificate is in the keychain, set `CSC_IDENTITY_AUTO_DISCOVERY=false`.
 Windows signing uses `CSC_LINK`/`CSC_KEY_PASSWORD` (or `WIN_CSC_LINK`) the
 same way; see https://www.electron.build/code-signing.
 
+## Script import and export
+
+File ▸ Import Script and Export Script handle **Final Draft** (`.fdx`, the XML
+format used by Final Draft 8 and later) and **Fountain** (`.fountain`, `.txt`).
+FDX import and export keep element types, bold/italic/underline, scene
+numbers, dual dialogue and the title page. Final Draft's older binary `.fdr`
+format is not supported. Scripts other than screenplays export using the
+nearest Final Draft elements (stage directions and production notes become
+Action; A/V shots and audio follow one another).
+
 ## Preferences, autosave and languages
 
 Preferences (Cymrx ▸ Preferences… on macOS, File ▸ Preferences… on Windows/Linux):

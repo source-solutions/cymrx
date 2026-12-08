@@ -3,7 +3,7 @@
   "menu.about": "About Cymrx", "menu.preferences": "Preferences…", "menu.quit": "Quit",
   "menu.newProject": "New Project…", "menu.newWindow": "New Window", "menu.openProject": "Open Project…", "menu.openRecent": "Open Recent",
   "menu.addItem": "Add Item…", "menu.addFolder": "Add Folder…", "menu.attachFile": "Attach File…",
-  "menu.save": "Save Project", "menu.saveAs": "Save Project As…", "menu.import": "Import Script…", "menu.export": "Export Script…",
+  "menu.save": "Save Project", "menu.saveAs": "Save Project As…", "menu.import": "Import Script (Final Draft, Fountain)…", "menu.export": "Export Script (Final Draft, Fountain)…",
   "menu.print": "Print / Export PDF…", "menu.closeTab": "Close Tab", "menu.showBackups": "Show Autosave Backups",
   "menu.undo": "Undo", "menu.redo": "Redo", "menu.cut": "Cut", "menu.copy": "Copy", "menu.paste": "Paste", "menu.selectAll": "Select All", "menu.find": "Find and Replace…",
   "menu.insertNote": "Insert Note…", "menu.dualDialog": "Dual Dialog", "menu.omitScene": "Omit / Restore Scene",

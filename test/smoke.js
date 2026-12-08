@@ -92,6 +92,15 @@ async function run(win) {
         groups = document.querySelectorAll('.editor-host:not([hidden]) .bd-scenes li').length; a.showScriptView(a.active.editor); }
       return { items, fields, breakdownScenes: groups }; })`);
     log('fixture catalog:', JSON.stringify(fx));
+    const fxFdx = path.join(os.tmpdir(), `cymrx-fixture-${process.pid}.fdx`);
+    const ff = await js(`import('./js/app.js').then(async m => { const a = m.default; const scr = a.project.scripts()[0]; if (!scr) return null;
+      await a.openDocument(scr); const ed = a.active.editor; const n = ed.page.querySelectorAll(':scope > p').length;
+      await a.exportScript(${JSON.stringify(fxFdx)}); const { parseFDX } = await import('./js/fdx.js');
+      const back = parseFDX(await window.cymrx.files.readText(${JSON.stringify(fxFdx)}), (t) => new DOMParser().parseFromString(t, 'application/xml'));
+      return { mode: ed.mode, paragraphs: n, exported: back.paragraphs.length }; })`);
+    if (fs.existsSync(fxFdx)) fs.unlinkSync(fxFdx);
+    log('fixture to fdx:', JSON.stringify(ff));
+    if (ff && ff.paragraphs !== ff.exported) throw new Error('fixture FDX export lost paragraphs');
     const fsb = await js(`import('./js/app.js').then(async m => { const a = m.default; const sb = a.project.tree().find(n => a.project.doctype(n.res) === 'StoryboardDocument2');
       if (!sb) return null; await a.openDocument(sb.res); await new Promise(r => setTimeout(r, 500));
       return { shots: a.active.editor.allShots().length, images: [...document.querySelectorAll('.editor-host:not([hidden]) .sb-frame img')].length }; })`);
@@ -570,6 +579,43 @@ async function run(win) {
   if (calv.monthHits !== 3 || calv.weekCols !== 7 || calv.weekTop !== '140px' || calv.weekHeight !== '58px' || calv.dayCols !== 1
     || calv.todoDone !== 1 || calv.todoUndone !== 0 || calv.todosLeft !== 0 || calv.eventsBack !== 0) throw new Error('calendar views wrong');
   await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode === 'film'); a.activate(r); })`);
+
+  /* ---------------- Final Draft import / export ---------------- */
+  const fdxIn = path.join(os.tmpdir(), `cymrx-in-${process.pid}.fdx`);
+  const fdxOut = path.join(os.tmpdir(), `cymrx-out-${process.pid}.fdx`);
+  const fountainOut = path.join(os.tmpdir(), `cymrx-out-${process.pid}.fountain`);
+  fs.writeFileSync(fdxIn, `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="5"><Content>
+<Paragraph Type="Scene Heading" Number="3"><Text>EXT. PIER - NIGHT</Text></Paragraph>
+<Paragraph Type="Action"><Text>Rain. </Text><Text Style="Bold+Underline">A lantern swings.</Text></Paragraph>
+<Paragraph><DualDialogue><Paragraph Type="Character"><Text>IDA</Text></Paragraph><Paragraph Type="Dialogue"><Text>Now?</Text></Paragraph>
+<Paragraph Type="Character"><Text>OTTO</Text></Paragraph><Paragraph Type="Dialogue"><Text Style="Italic">Now.</Text></Paragraph></DualDialogue></Paragraph>
+<Paragraph Type="Transition"><Text>FADE OUT.</Text></Paragraph>
+</Content><TitlePage><Content><Paragraph Alignment="Center"><Text>Pier Lights</Text></Paragraph><Paragraph Alignment="Center"><Text>by Test Writer</Text></Paragraph>
+<Paragraph Alignment="Left"><Text>agent@example.com</Text></Paragraph></Content></TitlePage></FinalDraft>`);
+  const fdx = await js(`${E}.then(async a => { const r = await a.importScript(${JSON.stringify(fdxIn)}); const ed = a.editors.get(r).editor;
+    const ps = [...ed.page.querySelectorAll(':scope > p')];
+    const out = { title: a.project.docTitle(r), classes: ps.map(p => p.className).join(','), bold: ps[1].querySelector('b u, b > u, u')?.textContent,
+      italic: ps[5].querySelector('i')?.textContent, dual: ps.filter(p => p.getAttribute('dual') === 'true').length, scene: ps[0].getAttribute('scenestr'),
+      byline: ed.meta['CX.byline'], contact: ed.meta['CX.contact'] };
+    await a.exportScript(${JSON.stringify(fdxOut)}); await a.exportScript(${JSON.stringify(fountainOut)});
+    const { parseFDX } = await import('./js/fdx.js'); const xml = await window.cymrx.files.readText(${JSON.stringify(fdxOut)});
+    const back = parseFDX(xml, (t) => new DOMParser().parseFromString(t, 'application/xml'));
+    out.roundTrip = back.paragraphs.map(p => p.cls + ':' + p.text + (p.dual ? '*' : '') + (p.scenestr ? '#' + p.scenestr : '')).join('|');
+    out.roundRuns = back.paragraphs[1].runs.map(x => (x.b ? 'B' : '') + (x.u ? 'U' : '') + ':' + x.text).join('|');
+    out.roundTitle = back.titlePage.title;
+    const r2 = await a.importScript(${JSON.stringify(fdxOut)}); out.reimported = a.editors.get(r2).editor.page.querySelectorAll(':scope > p').length;
+    return out; })`);
+  log('final draft:', JSON.stringify(fdx));
+  const fountainText = fs.readFileSync(fountainOut, 'utf8');
+  [fdxIn, fdxOut, fountainOut].forEach((f) => fs.unlinkSync(f));
+  if (fdx.title !== 'Pier Lights' || fdx.classes !== 'sceneheading,action,character,dialog,character,dialog,transition' || fdx.bold !== 'A lantern swings.'
+    || fdx.italic !== 'Now.' || fdx.dual !== 2 || fdx.scene !== '3' || fdx.byline !== 'by Test Writer' || fdx.contact !== 'agent@example.com')
+    throw new Error('FDX import wrong');
+  if (fdx.roundTrip !== 'sceneheading:EXT. PIER - NIGHT#3|action:Rain. A lantern swings.|character:IDA*|dialog:Now?|character:OTTO*|dialog:Now.|transition:FADE OUT.'
+    || fdx.roundRuns !== ':Rain. |BU:A lantern swings.' || fdx.roundTitle !== 'Pier Lights' || fdx.reimported !== 7) throw new Error('FDX export wrong');
+  if (!/EXT\. PIER - NIGHT/.test(fountainText) || !/Title: Pier Lights/.test(fountainText)) throw new Error('Fountain export broke');
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode === 'film' && a.project.docTitle(k) === 'Screenplay'); if (r) a.activate(r); })`);
 
   /* ---------------- numbering schemes and PDF options ---------------- */
   const np = await js(`${E}.then(async a => { const r = a.project.addDocument('ScriptDocument', 'Numbering Test'); await a.openDocument(r); const ed = a.active.editor;

@@ -6,7 +6,7 @@
  */
 import { Project, DOCTYPES, DOCTYPE_BY_ID } from './project.js';
 import { MODES, DOCTYPE_MODE, elementLabel } from './formats.js';
-import { ScriptEditor, REVISION_COLOURS } from './editors/script-editor.js';
+import { ScriptEditor, REVISION_COLOURS, paragraphText, formatRuns } from './editors/script-editor.js';
 import { ScriptCards } from './editors/script-cards.js';
 import { scriptReport, renderReport, formatEighths as formatEighthsShort } from './editors/script-report.js';
 import { renderPrint } from './print.js';
@@ -24,6 +24,7 @@ import { parseHeading } from './editors/script-report.js';
 import { ScriptBreakdown, tagSelection, removeTag, untagItem, autoBreakdown, renderBreakdownSheets, tagStyles } from './editors/script-breakdown.js';
 import { PAPER } from './pagination.js';
 import { parseFountain, toFountain } from './importer.js';
+import { parseFDX, toFDX } from './fdx.js';
 
 const api = window.cymrx;
 const $ = (sel) => document.querySelector(sel);
@@ -1416,40 +1417,100 @@ class App {
     } finally { host.replaceChildren(); }
   }
 
-  async importScript() {
-    if (!this.project) return;
-    const file = await api.dialogs.openFile([{ name: 'Fountain / Text', extensions: ['fountain', 'spmd', 'txt'] }]);
-    if (!file) return;
-    const text = await api.files.readText(file);
-    const { meta, elements } = parseFountain(text, 'film');
-    const name = file.split(/[\\/]/).pop().replace(/\.\w+$/, '');
-    const res = this.project.addDocument('ScriptDocument', meta.title || name, this.targetFolder());
-    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>');
-    const metas = [['CX.byline', meta.credit && meta.author ? `${meta.credit}\n${meta.author}` : meta.author], ['Author', meta.author],
-      ['DC.source', meta.source], ['CX.contact', meta.contact], ['DC.rights', meta.copyright]]
-      .filter(([, v]) => v).map(([k, v]) => `<meta name="${k}" content="${v.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`).join('');
-    const html = `<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">${metas}</head><body>`
-      + elements.map((e) => `<p class="${e.cls}">${esc(e.text) || '<br>'}</p>`).join('') + '</body></html>';
-    await api.project.writeText(this.project.workdir, this.project.localFile(res), html);
-    this.openDocument(res);
-    this.toast(`Imported ${elements.length} elements`);
+  /**
+   * Build Cymrx script HTML from imported paragraphs
+   * ({cls, text, runs?: [{text,b,i,u}], dual?, scenestr?}) and title-page fields.
+   */
+  scriptHTML(paragraphs, tp = {}) {
+    const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>');
+    const attr = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const metas = [['CX.byline', tp.byline], ['Author', tp.author], ['DC.source', tp.source], ['CX.contact', tp.contact], ['DC.rights', tp.rights],
+      ...(paragraphs.some((x) => x.scenestr) ? [['CX.sceneNumbering', 'both']] : [])]
+      .filter(([, v]) => v).map(([k, v]) => `<meta name="${k}" content="${attr(v)}">`).join('');
+    const body = paragraphs.map((e) => {
+      const runs = e.runs && e.runs.length ? e.runs : [{ text: e.text || '' }];
+      const inner = runs.map((r) => {
+        let h = esc(r.text);
+        if (r.u) h = `<u>${h}</u>`;
+        if (r.i) h = `<i>${h}</i>`;
+        if (r.b) h = `<b>${h}</b>`;
+        return h;
+      }).join('');
+      const extra = (e.dual ? ' dual="true"' : '') + (e.scenestr ? ` scenestr="${attr(e.scenestr)}"` : '');
+      return `<p class="${e.cls}"${extra}>${inner || '<br>'}</p>`;
+    }).join('');
+    return `<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">${metas}</head><body>${body}</body></html>`;
   }
 
-  async exportScript() {
+  async importScript(path = null) {
+    if (!this.project) return;
+    const file = path || await api.dialogs.openFile([
+      { name: 'Scripts', extensions: ['fdx', 'fountain', 'spmd', 'txt'] },
+      { name: 'Final Draft', extensions: ['fdx'] }, { name: 'Fountain / Text', extensions: ['fountain', 'spmd', 'txt'] }]);
+    if (!file) return;
+    const text = await api.files.readText(file);
+    const name = file.split(/[\\/]/).pop().replace(/\.\w+$/, '');
+    let paragraphs; let tp; let note = '';
+    try {
+      if (/\.fdx$/i.test(file)) {
+        const r = parseFDX(text, parseXML);
+        paragraphs = r.paragraphs;
+        tp = r.titlePage;
+        const unknown = Object.entries(r.unknownTypes);
+        if (unknown.length) note = ` (${unknown.map(([t, n]) => `${n} “${t}”`).join(', ')} imported as Action)`;
+      } else {
+        const { meta, elements } = parseFountain(text, 'film');
+        paragraphs = elements;
+        tp = { title: meta.title, byline: meta.credit && meta.author ? `${meta.credit}\n${meta.author}` : meta.author, author: meta.author,
+          source: meta.source, contact: meta.contact, rights: meta.copyright };
+      }
+    } catch (e) {
+      return api.dialogs.confirm({ type: 'error', message: 'Could not import the script.', detail: String(e.message || e), buttons: ['OK'], cancelId: 0 });
+    }
+    const res = this.project.addDocument('ScriptDocument', tp.title || name, this.targetFolder());
+    await api.project.writeText(this.project.workdir, this.project.localFile(res), this.scriptHTML(paragraphs, tp));
+    await this.openDocument(res);
+    this.toast(`Imported ${paragraphs.length} elements${note}`, note ? 5000 : 1800);
+    return res;
+  }
+
+  /** Paragraphs of a script editor with formatting runs, for export. */
+  exportParagraphs(ed) {
+    return [...ed.page.querySelectorAll(':scope > p')].map((p) => {
+      const text = paragraphText(p);
+      const ranges = formatRuns(p);
+      const runs = [];
+      let pos = 0;
+      for (const r of ranges) {
+        if (r.start > pos) runs.push({ text: text.slice(pos, r.start), b: false, i: false, u: false });
+        runs.push({ text: text.slice(r.start, r.end), b: r.b, i: r.i, u: r.u });
+        pos = r.end;
+      }
+      if (pos < text.length) runs.push({ text: text.slice(pos), b: false, i: false, u: false });
+      return { cls: p.className, text, runs: runs.filter((r) => r.text), dual: p.getAttribute('dual') === 'true', scenestr: p.getAttribute('scenestr') };
+    });
+  }
+
+  async exportScript(path = null) {
     const ed = this.active?.editor;
     if (!(ed instanceof ScriptEditor)) return this.toast('Open a script to export it.');
-    const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.fountain`, [
-      { name: 'Fountain', extensions: ['fountain'] }, { name: 'Plain Text', extensions: ['txt'] }]);
+    const file = path || await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.fdx`, [
+      { name: 'Final Draft', extensions: ['fdx'] }, { name: 'Fountain', extensions: ['fountain'] }, { name: 'Plain Text', extensions: ['txt'] }]);
     if (!file) return;
-    const paras = [...ed.page.querySelectorAll(':scope > p')].map((p) => ({
-      cls: p.className, text: p.innerText.replace(/\n$/, ''),
-    }));
-    const text = toFountain(paras, {
-      title: this.project.docTitle(ed.res), author: ed.meta.Author, source: ed.meta['DC.source'],
-      contact: ed.meta['CX.contact'], rights: ed.meta['DC.rights'],
-    });
-    await api.files.writeText(file, text);
+    const tp = {
+      title: this.project.docTitle(ed.res), byline: ed.meta['CX.byline'] || (ed.meta.Author ? `Written by\n${ed.meta.Author}` : ''),
+      author: ed.meta.Author, source: ed.meta['DC.source'], contact: ed.meta['CX.contact'], rights: ed.meta['DC.rights'],
+    };
+    const paras = this.exportParagraphs(ed);
+    if (/\.fdx$/i.test(file)) {
+      await api.files.writeText(file, toFDX(paras, tp));
+      if (ed.mode === 'av') this.toast('Exported. Final Draft has no two-column A/V layout, so shots and audio follow each other.', 5000);
+      else this.toast('Exported to Final Draft');
+      return file;
+    }
+    await api.files.writeText(file, toFountain(paras, tp));
     this.toast('Exported');
+    return file;
   }
 
   /* ------------------------------------------------------------------ */
