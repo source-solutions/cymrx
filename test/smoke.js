@@ -543,6 +543,34 @@ async function run(win) {
   log('templates:', JSON.stringify(tpl));
   if (!tpl.listed || tpl.path !== null || !tpl.sameDocs || tpl.cards < 1 || !tpl.removed || /[\/:?]/.test(tpl.name)) throw new Error('templates wrong');
 
+  /* ---------------- calendar views, repeats, to-dos ---------------- */
+  const calv = await js(`${E}.then(async a => { const calRes = a.project.tree().find(n => a.project.doctype(n.res) === 'CalendarDocument').res;
+    await a.openDocument(calRes); const ed = a.active.editor; const out = {};
+    const n0 = ed.events().length;
+    // Weekly on Mondays (5 Apr 2027 is a Monday) until 19 Apr: three occurrences in April.
+    ed.applyEventForm(null, { summary: 'Production meeting', date: '2027-04-05', time: '09:30', duration: '90', repeat: 'WEEKLY', until: '2027-04-19', location: 'Office', description: '' });
+    ed.view = 'month'; ed.cursor = '20270401'; ed.render();
+    out.monthHits = [...document.querySelectorAll('.editor-host:not([hidden]) .cal-event')].filter(x => x.textContent.includes('Production meeting')).length;
+    ed.view = 'week'; ed.cursor = '20270412'; ed.render();
+    const col = document.querySelector('.editor-host:not([hidden]) .cal-time-col[data-day="20270412"]');
+    const chip = col && [...col.querySelectorAll('.cal-event')].find(x => x.textContent.includes('Production meeting'));
+    out.weekCols = document.querySelectorAll('.editor-host:not([hidden]) .cal-time-col').length;
+    out.weekTop = chip ? chip.style.top : null; out.weekHeight = chip ? chip.style.height : null;
+    ed.view = 'day'; ed.render(); out.dayCols = document.querySelectorAll('.editor-host:not([hidden]) .cal-time-col').length;
+    // To-dos.
+    const t = ed.addTodo('Book the crane', '20270402'); ed.setTodoDone(t, true);
+    out.todoDone = ed.todos().filter(x => x.value('STATUS') === 'COMPLETED').length;
+    a.command('undo'); out.todoUndone = ed.todos().filter(x => x.value('STATUS') === 'COMPLETED').length;
+    a.command('undo'); out.todosLeft = ed.todos().length;
+    a.command('undo'); out.eventsBack = ed.events().length - n0;
+    ed.view = 'month'; ed.render();
+    return out; })`);
+  log('calendar views:', JSON.stringify(calv));
+  // 9:30 is 3.5 hours after 6:00 at 40px/hour = 140px; 90 minutes = 60px - 2px border.
+  if (calv.monthHits !== 3 || calv.weekCols !== 7 || calv.weekTop !== '140px' || calv.weekHeight !== '58px' || calv.dayCols !== 1
+    || calv.todoDone !== 1 || calv.todoUndone !== 0 || calv.todosLeft !== 0 || calv.eventsBack !== 0) throw new Error('calendar views wrong');
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode === 'film'); a.activate(r); })`);
+
   /* ---------------- numbering schemes and PDF options ---------------- */
   const np = await js(`${E}.then(async a => { const r = a.project.addDocument('ScriptDocument', 'Numbering Test'); await a.openDocument(r); const ed = a.active.editor;
     ed.page.innerHTML = ''; const add = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.textContent = text; ed.page.append(p); return p; };

@@ -73,3 +73,28 @@ if (fs.existsSync(SAMPLES)) {
     assert.ok(scenes >= 2, 'expected scheduled scenes in samples');
   });
 }
+
+import { Component, occurrences, parseRRule, buildRRule } from '../src/renderer/js/ical.js';
+
+function ev(start, rrule, exdate) {
+  const e = new Component('VEVENT');
+  e.set('DTSTART', start, [['VALUE', 'DATE']]);
+  if (rrule) e.set('RRULE', rrule);
+  if (exdate) e.set('EXDATE', exdate);
+  return e;
+}
+
+test('recurring events expand within a range', () => {
+  assert.deepEqual(occurrences(ev('20270301'), '20270301', '20270331'), ['20270301']);
+  assert.deepEqual(occurrences(ev('20270301', 'FREQ=DAILY;COUNT=3'), '20270101', '20271231'), ['20270301', '20270302', '20270303']);
+  // Every other day until the 9th, with the 5th excluded.
+  assert.deepEqual(occurrences(ev('20270301', 'FREQ=DAILY;INTERVAL=2;UNTIL=20270309', '20270305'), '20270301', '20270331'), ['20270301', '20270303', '20270307', '20270309']);
+  // Mondays and Wednesdays (1 March 2027 is a Monday).
+  assert.deepEqual(occurrences(ev('20270301', 'FREQ=WEEKLY;BYDAY=MO,WE'), '20270301', '20270314'), ['20270301', '20270303', '20270308', '20270310']);
+  // Monthly on the 31st skips short months.
+  assert.deepEqual(occurrences(ev('20270131', 'FREQ=MONTHLY;COUNT=4'), '20270101', '20271231'), ['20270131', '20270331', '20270531', '20270731']);
+  assert.deepEqual(occurrences(ev('20250615', 'FREQ=YEARLY'), '20270101', '20271231'), ['20270615']);
+  // COUNT counts occurrences before the visible range too.
+  assert.deepEqual(occurrences(ev('20270301', 'FREQ=DAILY;COUNT=5'), '20270304', '20270331'), ['20270304', '20270305']);
+  assert.equal(buildRRule(parseRRule('FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;UNTIL=20271231')), 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;UNTIL=20271231');
+});

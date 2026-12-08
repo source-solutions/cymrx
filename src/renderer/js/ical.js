@@ -171,3 +171,81 @@ export function uid() {
 export function stamp() {
   return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 }
+
+/* ---- recurrence ---- */
+
+const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+export function parseRRule(v) {
+  if (!v) return null;
+  const r = {};
+  for (const part of v.split(';')) {
+    const [k, val] = part.split('=');
+    if (k && val != null) r[k.toUpperCase()] = val;
+  }
+  if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(r.FREQ)) return null;
+  return {
+    freq: r.FREQ,
+    interval: Math.max(1, Number(r.INTERVAL) || 1),
+    count: r.COUNT ? Number(r.COUNT) : null,
+    until: r.UNTIL ? dateKey(r.UNTIL) : null,
+    byday: r.BYDAY ? r.BYDAY.split(',').map((d) => d.slice(-2)).filter((d) => WEEKDAYS.includes(d)) : null,
+  };
+}
+
+export function buildRRule({ freq, interval = 1, until = null, count = null, byday = null }) {
+  const parts = [`FREQ=${freq}`];
+  if (interval > 1) parts.push(`INTERVAL=${interval}`);
+  if (byday?.length) parts.push(`BYDAY=${byday.join(',')}`);
+  if (until) parts.push(`UNTIL=${until}`);
+  else if (count) parts.push(`COUNT=${count}`);
+  return parts.join(';');
+}
+
+function daysBetween(a, b) {
+  return Math.round((keyToDate(b) - keyToDate(a)) / 86400000);
+}
+
+/**
+ * Dates (YYYYMMDD) on which an event occurs within [fromKey, toKey].
+ * Supports DAILY/WEEKLY(+BYDAY)/MONTHLY/YEARLY with INTERVAL, COUNT,
+ * UNTIL and EXDATE. Non-recurring events return their start date if in range.
+ */
+export function occurrences(event, fromKey, toKey, limit = 1000) {
+  const start = dateKey(event.value('DTSTART'));
+  if (!start) return [];
+  const rule = parseRRule(event.value('RRULE'));
+  const ex = new Set(event.props.filter((p) => p.name === 'EXDATE').flatMap((p) => p.value.split(',').map(dateKey)).filter(Boolean));
+  if (!rule) return start >= fromKey && start <= toKey && !ex.has(start) ? [start] : [];
+  const out = [];
+  const end = rule.until && rule.until < toKey ? rule.until : toKey;
+  let n = 0; // occurrences generated (for COUNT), including ones before the range
+  const emit = (k) => {
+    if (k < start) return true;
+    if (rule.count != null && n >= rule.count) return false;
+    if (rule.until && k > rule.until) return false;
+    n += 1;
+    if (k >= fromKey && k <= end && !ex.has(k)) out.push(k);
+    return out.length < limit;
+  };
+  const sd = keyToDate(start);
+  for (let i = 0; i < 5000; i++) {
+    let keys = [];
+    if (rule.freq === 'DAILY') keys = [addDays(start, i * rule.interval)];
+    else if (rule.freq === 'WEEKLY') {
+      const weekStart = addDays(start, i * 7 * rule.interval - sd.getDay());
+      const days = rule.byday?.length ? rule.byday.map((d) => WEEKDAYS.indexOf(d)).sort() : [sd.getDay()];
+      keys = days.map((d) => addDays(weekStart, d));
+    } else if (rule.freq === 'MONTHLY') {
+      const d = new Date(sd.getFullYear(), sd.getMonth() + i * rule.interval, 1);
+      if (sd.getDate() <= new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()) { d.setDate(sd.getDate()); keys = [dateToKey(d)]; }
+    } else {
+      const d = new Date(sd.getFullYear() + i * rule.interval, sd.getMonth(), 1);
+      if (sd.getDate() <= new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()) { d.setDate(sd.getDate()); keys = [dateToKey(d)]; }
+    }
+    if (!keys.length) continue;
+    if (keys[0] > end && daysBetween(end, keys[0]) > 0) break;
+    for (const k of keys) if (!emit(k)) return out;
+  }
+  return out;
+}

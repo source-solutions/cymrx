@@ -94,12 +94,20 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
       DMG builds and runs. *To validate on target systems:* Windows NSIS
       and Linux AppImage/deb builds, signed/notarized macOS build.
 
-## Known gaps after M7
+## Parity with Celtx 2.9.7
 
-- Translation covers the main UI surfaces only; dialogs and editor panels
-  are English.
+Added after M7: bold/italic/underline in scripts (kept on load, editable,
+printed), UPPERCASE/lowercase; PDF options (MORE/CONT'D on/off, character
+CONT'D, scene CONTINUED markers, page per scene, page header); scene
+numbering schemes (numbers or letters, text before/after, reset); Manage
+Revisions (view, restore, delete archived drafts); user templates;
+calendar month/week/day views, repeating events and to-dos; undo in all
+editors; side-by-side audio-visual printing; A4 for all PDFs.
 
-Resolved since M7: undo/redo in storyboards, shot setups, the stripboard,
-the production calendar and catalog forms (catalog undo reverts only that
-edit's own changes to the project data); audio-visual scripts print video
-and audio side by side; all PDFs follow the paper-size preference.
+Remaining differences:
+- BBC (UK) script format and the shot-list output from the PDF options.
+- Find-character, print preview and the per-scene script sidebar.
+- Translation covers the main UI surfaces only.
+- Not ported on purpose: Celtx Studio / online sync and registration
+  (the services no longer exist) and the script scratchpad (already
+  disabled in 2.9.7, together with its "recycle selection" command).

@@ -479,3 +479,33 @@ dialog.draft-view[open] { display: flex; }
 .user-template:hover { border-color: var(--line); }
 .user-template .t-del { position: absolute; top: 4px; right: 4px; opacity: .5; }
 .user-template .t-del:hover { opacity: 1; }
+
+/* calendar views and to-dos */
+.cal-body { flex: 1; display: grid; grid-template-columns: 1fr 260px; gap: 12px; min-height: 0; }
+.cal-body .cal-grid { min-height: 0; }
+.cal-todos { background: var(--pane); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow: auto; }
+.cal-todos h3 { margin: 0 0 8px; font-size: 13px; }
+.cal-todo-add { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.cal-todo-add input:first-child { flex: 1 1 100%; }
+.cal-todo-add input[type=date] { flex: 1; }
+.cal-todo-list { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.cal-todo-list li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.cal-todo-list li.done .todo-text { text-decoration: line-through; color: var(--muted); }
+.cal-todo-list .todo-text { flex: 1; }
+.todo-due { color: var(--muted); font-size: 11px; }
+.todo-due.late { color: var(--danger); font-weight: 600; }
+.cal-todo-due { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-date { cursor: pointer; }
+
+.cal-time { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.cal-time-head, .cal-allday, .cal-time-grid { display: grid; grid-template-columns: 52px repeat(var(--cal-cols, 7), 1fr); }
+.cal-time-head > div, .cal-allday > div { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 3px 4px; font-size: 12px; }
+.cal-time-day { cursor: pointer; font-weight: 600; }
+.cal-time-day.today { color: var(--accent); }
+.cal-allday-cell { min-height: 24px; }
+.cal-gutter { color: var(--muted); font-size: 10px; text-align: right; }
+.cal-time-scroll { flex: 1; overflow: auto; }
+.cal-gutter.hours .cal-hour-label { height: 40px; padding-right: 4px; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.cal-time-col { position: relative; border-left: 1px solid var(--line);
+  background: repeating-linear-gradient(to bottom, transparent 0, transparent 39px, var(--line) 39px, var(--line) 40px); }
+.cal-event.timed { position: absolute; left: 2px; right: 2px; overflow: hidden; white-space: normal; margin: 0; border-left: 3px solid var(--accent); }
