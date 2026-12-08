@@ -192,6 +192,7 @@ function buildMenu() {
           label: tr('menu.revisions'),
           submenu: [
             item('menu.newRevision', 'revision-create'),
+            { label: 'Manage Revisions…', click: () => send('revision-manage') },
             { label: tr('menu.showRevisionMarks'), type: 'checkbox', checked: true, click: (mi) => send('revision-marks', mi.checked) },
             item('menu.clearRevisionMarks', 'revision-clear'),
           ],

@@ -234,6 +234,7 @@ class App {
       case 'revision-marks': return ed instanceof ScriptEditor && ed.setRevisionMarksVisible(!!args[0]);
       case 'revision-clear': return ed instanceof ScriptEditor && this.clearRevisionMarks(ed);
       case 'revision-mode': return ed instanceof ScriptEditor && this.createRevisionDialog(ed);
+      case 'revision-manage': return ed instanceof ScriptEditor && this.manageRevisionsDialog(ed);
       case 'cards':
         if (ed instanceof RichTextEditor && ed.kind === 'outline') return this.active.view === 'cards' ? this.showRichView(ed) : this.showOutlineCards(ed);
         return ed instanceof ScriptEditor && this.toggleCards(ed);
@@ -1056,6 +1057,84 @@ class App {
     await ed.createRevision({ label: v.label, colour: REVISION_COLOURS.indexOf(v.colour), lockScenes: v.lock === 'yes' });
     this.renderToolbar();
     this.toast(`${v.label} started — new text is marked in ${v.colour.toLowerCase()}.`, 3000);
+  }
+
+  async manageRevisionsDialog(ed) {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg revisions-dlg';
+    const render = () => {
+      dlg.replaceChildren();
+      const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+      dlg.append(h('h2', null, 'Revisions'));
+      // Current revision.
+      const cur = h('section', 'rev-current');
+      if (ed.revisionNumber > 0) {
+        const name = h('input'); name.value = ed.revisionLabel;
+        const col = h('select'); REVISION_COLOURS.forEach((c, i) => col.append(new Option(c, String(i)))); col.value = String(ed.revisionColour);
+        const save = h('button', null, 'Update');
+        save.addEventListener('click', () => {
+          ed.setMeta('CX.revisionLabel', name.value.trim() || ed.revisionLabel);
+          ed.setMeta('CX.revisionColour', col.value);
+          this.renderToolbar(); this.toast('Revision updated');
+        });
+        cur.append(h('label', null, `Current revision (${ed.revisionNumber})`), name, col, save);
+      } else cur.append(h('p', 'muted', 'No revision started yet. Starting one keeps a copy of the current draft.'));
+      const start = h('button', 'primary', 'Start New Revision…');
+      start.addEventListener('click', async () => { dlg.close(); await this.createRevisionDialog(ed); });
+      cur.append(start);
+      dlg.append(cur);
+      // Archived drafts.
+      const list = h('table', 'rev-list');
+      const drafts = ed.revisions().slice().reverse();
+      if (!drafts.length) dlg.append(h('p', 'muted', 'No earlier drafts are stored in this project.'));
+      for (const d of drafts) {
+        const tr = list.insertRow();
+        tr.insertCell().textContent = d.title || '(untitled draft)';
+        tr.insertCell().textContent = d.date ? new Date(d.date).toLocaleString() : '';
+        const actions = tr.insertCell();
+        const view = h('button', null, 'View'); view.addEventListener('click', () => this.viewDraft(ed, d));
+        const restore = h('button', null, 'Restore…');
+        restore.addEventListener('click', async () => {
+          const r = await api.dialogs.confirm({ message: `Restore “${d.title}”?`, detail: 'The script is replaced by this draft. The current text is kept as another draft, so you can go back.', buttons: ['Restore', 'Cancel'] });
+          if (r !== 0) return;
+          try { await ed.restoreDraft(d.res); this.renderToolbar(); this.renderSceneNav(); this.toast('Draft restored'); render(); }
+          catch (e) { this.toast(e.message, 4000); }
+        });
+        const del = h('button', 'danger', 'Delete…');
+        del.addEventListener('click', async () => {
+          const r = await api.dialogs.confirm({ type: 'warning', message: `Delete the draft “${d.title}”?`, detail: 'This cannot be undone.', buttons: ['Delete', 'Cancel'] });
+          if (r === 0) { await ed.deleteDraft(d.res); render(); }
+        });
+        actions.append(view, restore, del);
+      }
+      if (drafts.length) dlg.append(h('h3', null, 'Earlier drafts'), list);
+      const menu = h('menu'); const close = h('button', null, 'Close'); close.addEventListener('click', () => dlg.close()); menu.append(close);
+      dlg.append(menu);
+    };
+    render();
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.showModal();
+  }
+
+  /** Show an archived draft read-only. */
+  async viewDraft(ed, d) {
+    const html = d.file ? await api.project.readText(this.project.workdir, d.file) : null;
+    if (html == null) return this.toast('That draft’s file is missing from the project.');
+    const viewer = new ScriptEditor({ app: { onEditorDirty() {}, onScriptStructureChanged() {}, onElementChanged() {} }, project: this.project, res: ed.res, mode: ed.mode });
+    viewer.loadHTML(html);
+    viewer.page.contentEditable = 'false';
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg draft-view';
+    const head = document.createElement('h2'); head.textContent = `${d.title} — read only`;
+    const scroll = document.createElement('div'); scroll.className = 'draft-scroll'; scroll.append(viewer.el);
+    const menu = document.createElement('menu'); const close = document.createElement('button'); close.textContent = 'Close'; close.className = 'primary';
+    close.addEventListener('click', () => dlg.close()); menu.append(close);
+    dlg.append(head, scroll, menu);
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => { viewer.destroy(); dlg.remove(); });
+    dlg.showModal();
+    requestAnimationFrame(() => viewer.paginate());
   }
 
   async clearRevisionMarks(ed) {

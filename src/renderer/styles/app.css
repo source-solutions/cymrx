@@ -459,3 +459,16 @@ button.danger { color: var(--danger); }
 .cal-event { background: var(--sel); cursor: pointer; }
 .cal-shoot { background: #fbe96a; color: #222; }
 .cal-shoot.off { background: var(--pane-2); color: var(--muted); }
+
+/* revisions */
+dialog.revisions-dlg { width: min(760px, 92vw); }
+.rev-current { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.rev-current label { flex-basis: 100%; color: var(--muted); }
+.rev-current input { flex: 1; }
+.rev-list { width: 100%; border-collapse: collapse; }
+.rev-list td { padding: 5px 6px; border-bottom: 1px solid var(--line); }
+.rev-list td:last-child { text-align: right; white-space: nowrap; }
+.rev-list button { margin-left: 4px; }
+dialog.draft-view { width: min(980px, 95vw); height: 88vh; display: flex; flex-direction: column; }
+dialog.draft-view[open] { display: flex; }
+.draft-scroll { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }

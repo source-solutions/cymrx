@@ -66,6 +66,11 @@ export class ScriptEditor {
     const file = this.project.localFile(this.res);
     let html = file ? await window.cymrx.project.readText(this.project.workdir, file) : null;
     if (html == null) html = this.emptyDocument();
+    this.loadHTML(html);
+  }
+
+  /** Load script HTML (the document's file, or an archived draft). */
+  loadHTML(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     this.docTitle = doc.title || this.project.docTitle(this.res);
     // Preserve head metadata (page setup, title-page fields, numbering).
@@ -951,20 +956,49 @@ export class ScriptEditor {
    * Start a new revision: keep a copy of the current draft in the project,
    * then bump the revision number. opts: {label, colour, lockScenes}
    */
-  async createRevision({ label, colour, lockScenes }) {
+  /** Keep a copy of the current text as an archived draft. */
+  async archiveDraft(title) {
     const p = this.project;
     const g = p.g;
-    // 1. Archive the current draft.
     const file = p.uniqueFileName('revision', 'html');
     await window.cymrx.project.writeText(p.workdir, file, this.serialize());
     let seq = g.get(this.res, NS.CX + 'revisions')?.v;
     if (!seq) { seq = g.makeSeq(); g.set(this.res, NS.CX + 'revisions', rres(seq)); }
     const rev = mint();
-    g.set(rev, NS.DC + 'title', lit(this.revisionLabel || p.docTitle(this.res)));
+    g.set(rev, NS.DC + 'title', lit(title || this.revisionLabel || p.docTitle(this.res)));
     g.set(rev, NS.CX + 'localFile', lit(file));
     g.set(rev, NS.DC + 'date', lit(new Date().toISOString()));
     g.setSeq(seq, [...g.seq(seq), rres(rev)]);
     p.touch('props');
+    return rev;
+  }
+
+  /** Replace the script with an archived draft; the current text is archived first. */
+  async restoreDraft(rev) {
+    const p = this.project;
+    const file = p.g.str(rev, NS.CX + 'localFile');
+    const html = file ? await window.cymrx.project.readText(p.workdir, file) : null;
+    if (html == null) throw new Error('That draft’s file is missing from the project.');
+    await this.archiveDraft(`Before restoring “${p.g.str(rev, NS.DC + 'title') || 'draft'}”`);
+    this.loadHTML(html);
+    this.markDirty();
+    this.afterChange();
+  }
+
+  async deleteDraft(rev) {
+    const p = this.project;
+    const g = p.g;
+    const seq = g.get(this.res, NS.CX + 'revisions')?.v;
+    if (seq) g.setSeq(seq, g.seq(seq).filter((o) => o.v !== rev));
+    const file = g.str(rev, NS.CX + 'localFile');
+    g.removeSubject(rev);
+    if (file) await window.cymrx.project.removeFile(p.workdir, file);
+    p.touch('props');
+  }
+
+  async createRevision({ label, colour, lockScenes }) {
+    // 1. Archive the current draft.
+    await this.archiveDraft();
     // 2. New revision settings.
     this.snapshot();
     const first = this.revisionNumber === 0;

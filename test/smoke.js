@@ -503,6 +503,28 @@ async function run(win) {
   log('script formatting:', JSON.stringify(fmt));
   if (fmt.bold !== 'whistles' || fmt.upper !== 'WHISTLES' || fmt.printedBold !== 'WHISTLES' || !fmt.undone) throw new Error('script formatting wrong');
 
+  /* ---------------- managing revisions ---------------- */
+  const revInfo = await js(`${E}.then(async a => { const ed = a.editors.get(a.project.scripts()[0]).editor; a.activate(ed.res);
+    const sig = () => [...ed.page.querySelectorAll(':scope > p')].map(p => p.className + ':' + p.textContent).join('|');
+    const notes = () => ed.page.querySelectorAll('span.note').length;
+    const original = sig(); const notes0 = notes(); const out = { drafts0: ed.revisions().length };
+    const first = ed.revisions()[0];
+    await a.viewDraft(ed, first); const view = document.querySelector('dialog.draft-view');
+    out.viewParas = view.querySelectorAll('.script-page > p').length; out.viewReadOnly = view.querySelector('.script-page').contentEditable === 'false';
+    view.close();
+    await ed.restoreDraft(first.res); out.changed = sig() !== original; out.drafts1 = ed.revisions().length;
+    const backup = ed.revisions().at(-1); out.backupTitle = backup.title;
+    await ed.restoreDraft(backup.res); out.back = sig() === original && notes() === notes0; out.drafts2 = ed.revisions().length;
+    const victim = ed.revisions().at(-1); const file = victim.file;
+    await ed.deleteDraft(victim.res); out.drafts3 = ed.revisions().length;
+    out.fileGone = !(await window.cymrx.project.stat(a.project.workdir, file));
+    a.manageRevisionsDialog(ed); const dlg = document.querySelector('dialog.revisions-dlg');
+    out.listed = dlg.querySelectorAll('.rev-list tr').length; dlg.close();
+    return out; })`);
+  log('revisions:', JSON.stringify(revInfo));
+  if (revInfo.drafts0 < 1 || revInfo.viewParas < 1 || !revInfo.viewReadOnly || !revInfo.changed || revInfo.drafts1 !== revInfo.drafts0 + 1 || !/^Before restoring/.test(revInfo.backupTitle)
+    || !revInfo.back || revInfo.drafts2 !== revInfo.drafts1 + 1 || revInfo.drafts3 !== revInfo.drafts2 - 1 || !revInfo.fileGone || revInfo.listed !== revInfo.drafts3) throw new Error('managing revisions wrong');
+
   /* ---------------- numbering schemes and PDF options ---------------- */
   const np = await js(`${E}.then(async a => { const r = a.project.addDocument('ScriptDocument', 'Numbering Test'); await a.openDocument(r); const ed = a.active.editor;
     ed.page.innerHTML = ''; const add = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.textContent = text; ed.page.append(p); return p; };
