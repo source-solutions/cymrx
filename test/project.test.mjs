@@ -59,3 +59,32 @@ test('flow rules match the original film preferences', () => {
   assert.equal(nextElement('film', 'dialog', 'blankenter').next, 'action');
   assert.deepEqual(nextElement('comic', 'sceneheading', 'blankenter'), { next: 'shot', ignoreBlank: true });
 });
+
+test('empty Celtx folders (cx:Folder without RDF:Seq) are folders', () => {
+  const p = Project.createEmpty(loc);
+  const empty = 'http://celtx.com/res/emptyFolder';
+  p.g.add(empty, 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type', { t: 'r', v: 'http://celtx.com/NS/v1/Folder' });
+  p.g.set(empty, 'http://purl.org/dc/elements/1.1/title', { t: 'l', v: 'Empty' });
+  p.insert(p.root, empty);
+  assert.ok(p.isFolder(empty));
+  assert.ok(p.tree().find((n) => n.res === empty).folder);
+  // A document moved into it makes it a normal folder with children.
+  const doc = p.addDocument('TextDocument', 'Notes');
+  p.move(doc, empty, 0);
+  assert.deepEqual(p.children(empty), [doc]);
+  // Folders Cymrx creates carry the Celtx type too.
+  assert.ok(p.g.isa(p.addFolder('New'), 'http://celtx.com/NS/v1/Folder'));
+});
+
+test('bare-title entries from older Celtx are empty folders; entries with files are not', () => {
+  const p = Project.createEmpty(loc);
+  const bare = 'http://my.celtx.com/res/id0xlegacy';
+  p.g.set(bare, 'http://purl.org/dc/elements/1.1/title', { t: 'l', v: 'Scenes' });
+  p.insert(p.root, bare);
+  assert.ok(p.isFolder(bare));
+  const withFile = 'http://celtx.com/res/untypedWithFile';
+  p.g.set(withFile, 'http://purl.org/dc/elements/1.1/title', { t: 'l', v: 'Mystery' });
+  p.g.set(withFile, 'http://celtx.com/NS/v1/localFile', { t: 'l', v: 'mystery.html' });
+  p.insert(p.root, withFile);
+  assert.ok(!p.isFolder(withFile));
+});

@@ -119,7 +119,17 @@ export class Project {
   }
 
   /* ---- tree ---- */
-  isFolder(r) { return this.g.isa(r, NS.RDF + 'Seq') && !this.g.get(r, P.doctype); }
+  /**
+   * Celtx types folders cx:Folder; an empty folder is saved with only that
+   * type (no RDF:Seq), so check both.
+   */
+  isFolder(r) {
+    if (this.g.get(r, P.doctype)) return false;
+    if (this.g.isa(r, NS.CX + 'Folder') || this.g.isa(r, NS.RDF + 'Seq')) return true;
+    // Older Celtx releases wrote empty folders as a bare title: no type and
+    // no file. Anything with a file is left alone (shown as unsupported).
+    return !this.g.get(r, P.type) && !this.g.get(r, P.localFile);
+  }
   doctype(r) {
     const d = this.g.get(r, P.doctype)?.v || '';
     return d.startsWith(NS.CX) ? d.slice(NS.CX.length) : d;
@@ -175,6 +185,7 @@ export class Project {
 
   addFolder(title, folder = this.root, index = -1) {
     const r = this.g.makeSeq();
+    this.g.add(r, P.type, res(T('Folder')));
     this.g.set(r, P.title, lit(title));
     this.insert(folder, r, index);
     return r;
