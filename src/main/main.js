@@ -140,6 +140,7 @@ function buildMenu() {
         { type: 'separator' },
         item('menu.save', 'save', 'CmdOrCtrl+S'),
         item('menu.saveAs', 'save-as', 'CmdOrCtrl+Shift+S'),
+        { label: 'Save Project as Template…', click: () => send('save-template') },
         { label: tr('menu.showBackups'), click: () => { fs.mkdirSync(backupDir(), { recursive: true }); shell.openPath(backupDir()); } },
         { type: 'separator' },
         item('menu.import', 'import'),
@@ -247,6 +248,31 @@ ipcMain.handle('prefs:set', (e, update) => {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send('prefs:changed', { ...after, locale: currentLocale() });
   return { ...after, locale: currentLocale() };
 });
+
+/* ---------- user templates ---------- */
+
+function templateDir() { return path.join(app.getPath('userData'), 'Templates'); }
+function templateFile(name) {
+  const clean = String(name || '').replace(/[^\w .()-]+/g, '_').replace(/^[ .]+|[ .]+$/g, '').slice(0, 80);
+  if (!clean) throw new Error('A template needs a name.');
+  return path.join(templateDir(), `${clean}.celtx`);
+}
+
+ipcMain.handle('templates:list', async () => {
+  try {
+    const files = await fs.promises.readdir(templateDir());
+    return files.filter((f) => f.endsWith('.celtx')).map((f) => f.slice(0, -6)).sort((a, b) => a.localeCompare(b));
+  } catch { return []; }
+});
+ipcMain.handle('templates:save', async (e, workdir, name) => {
+  await fs.promises.mkdir(templateDir(), { recursive: true });
+  const file = templateFile(name);
+  await archive.pack(workdir, file);
+  return path.basename(file, '.celtx');
+});
+// Opening a template gives an untitled copy: no file path, so saving asks for one.
+ipcMain.handle('templates:open', async (e, name) => ({ ...(await archive.extract(templateFile(name))), path: null }));
+ipcMain.handle('templates:delete', async (e, name) => { await fs.promises.unlink(templateFile(name)).catch(() => {}); return true; });
 
 /* ---------- autosave backups ---------- */
 

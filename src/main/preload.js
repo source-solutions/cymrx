@@ -47,6 +47,12 @@ contextBridge.exposeInMainWorld('cymrx', {
     onChange(fn) { ipcRenderer.on('prefs:changed', (e, p) => fn(p)); },
   },
   backup: invoke('backup:write'),
+  templates: {
+    list: invoke('templates:list'),
+    save: invoke('templates:save'),
+    open: invoke('templates:open'),
+    remove: invoke('templates:delete'),
+  },
   pathForFile: (file) => webUtils.getPathForFile(file),
   onMenu(fn) {
     ipcRenderer.on('menu', (e, cmd, ...args) => fn(cmd, ...args));

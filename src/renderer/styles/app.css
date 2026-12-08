@@ -472,3 +472,10 @@ dialog.revisions-dlg { width: min(760px, 92vw); }
 dialog.draft-view { width: min(980px, 95vw); height: 88vh; display: flex; flex-direction: column; }
 dialog.draft-view[open] { display: flex; }
 .draft-scroll { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+
+/* user templates */
+#user-templates-wrap h2 { margin-top: 22px; }
+.user-template { position: relative; cursor: pointer; border: 1px solid transparent; }
+.user-template:hover { border-color: var(--line); }
+.user-template .t-del { position: absolute; top: 4px; right: 4px; opacity: .5; }
+.user-template .t-del:hover { opacity: 1; }

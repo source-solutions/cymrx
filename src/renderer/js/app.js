@@ -93,7 +93,64 @@ class App {
     else this.showStart(true);
   }
 
-  showStart(show) { $('#start-screen').hidden = !show; }
+  showStart(show) {
+    $('#start-screen').hidden = !show;
+    if (show) this.renderUserTemplates();
+  }
+
+  async renderUserTemplates() {
+    const names = await api.templates.list();
+    $('#user-templates-wrap').hidden = !names.length;
+    $('#user-templates').replaceChildren(...names.map((name) => {
+      const b = document.createElement('div');
+      b.className = 'template user-template';
+      b.tabIndex = 0;
+      b.innerHTML = '<span class="t-glyph">★</span><span class="t-name"></span><span class="t-desc">Your template</span><button class="icon t-del" title="Delete template">×</button>';
+      b.querySelector('.t-name').textContent = name;
+      b.addEventListener('click', (e) => { if (!e.target.closest('.t-del')) this.newProjectFromTemplate(name); });
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter') this.newProjectFromTemplate(name); });
+      b.querySelector('.t-del').addEventListener('click', async () => {
+        const r = await api.dialogs.confirm({ type: 'warning', message: `Delete the template “${name}”?`, detail: 'Projects started from it are not affected.', buttons: ['Delete', 'Cancel'] });
+        if (r === 0) { await api.templates.remove(name); this.renderUserTemplates(); }
+      });
+      return b;
+    }));
+  }
+
+  async saveAsTemplate() {
+    const p = this.project;
+    if (!p) return;
+    const name = await this.prompt('Save Project as Template', 'Template name', p.title);
+    if (!name) return;
+    const existing = await api.templates.list();
+    if (existing.includes(name)) {
+      const r = await api.dialogs.confirm({ message: `Replace the template “${name}”?`, buttons: ['Replace', 'Cancel'] });
+      if (r !== 0) return;
+    }
+    // Write current editor contents into the working copy, without marking anything saved.
+    for (const { editor } of this.editors.values()) if (editor.dirty && editor.save) { await editor.save(); p.dirty = true; }
+    await api.project.writeText(p.workdir, 'project.rdf', p.serialize());
+    const saved = await api.templates.save(p.workdir, name);
+    this.renderTitle();
+    this.toast(`Saved template “${saved}”`);
+  }
+
+  async newProjectFromTemplate(name) {
+    if (this.project && !(await this.confirmDiscard())) return;
+    try {
+      const r = await api.templates.open(name);
+      const p = Project.parse(r.projectRdf, parseXML, { workdir: r.workdir, path: null }, ENTITIES);
+      p.g.remove(p.res, NS.CX + 'template');
+      this.closeProject();
+      this.setProject(p);
+      p.dirty = true;
+      this.renderTitle();
+      const first = p.scripts()[0] || p.tree().find((n) => !n.folder && n.res !== p.masterCatalog)?.res;
+      if (first) await this.openDocument(first);
+    } catch (e) {
+      await api.dialogs.confirm({ type: 'error', message: 'Could not open the template.', detail: String(e.message || e), buttons: ['OK'], cancelId: 0 });
+    }
+  }
 
   /** Paper for non-script PDFs (scripts use their own page setup). */
   paperSize() { return this.prefs?.defaultPaper === 'A4' ? 'A4' : 'Letter'; }
@@ -206,6 +263,7 @@ class App {
       case 'open-project': return this.openDialog();
       case 'save': return this.save();
       case 'save-as': return this.save(true);
+      case 'save-template': return this.saveAsTemplate();
       case 'add-document': return this.addDocumentDialog();
       case 'add-folder': return this.addFolder();
       case 'close-tab': return this.active && this.closeTab(this.active.res);

@@ -525,6 +525,24 @@ async function run(win) {
   if (revInfo.drafts0 < 1 || revInfo.viewParas < 1 || !revInfo.viewReadOnly || !revInfo.changed || revInfo.drafts1 !== revInfo.drafts0 + 1 || !/^Before restoring/.test(revInfo.backupTitle)
     || !revInfo.back || revInfo.drafts2 !== revInfo.drafts1 + 1 || revInfo.drafts3 !== revInfo.drafts2 - 1 || !revInfo.fileGone || revInfo.listed !== revInfo.drafts3) throw new Error('managing revisions wrong');
 
+  /* ---------------- user templates ---------------- */
+  const tpl = await js(`${E}.then(async a => {
+    for (const { editor } of a.editors.values()) if (editor.dirty && editor.save) await editor.save();
+    await window.cymrx.project.writeText(a.project.workdir, 'project.rdf', a.project.serialize());
+    const name = await window.cymrx.templates.save(a.project.workdir, 'Smoke: Doc/Template?');
+    const list = await window.cymrx.templates.list();
+    // Open it the way the start screen does, on a separate project object (leave the app's project alone).
+    const r = await window.cymrx.templates.open(name);
+    const { Project } = await import('./js/project.js');
+    const p = Project.parse(r.projectRdf, (t) => new DOMParser().parseFromString(t, 'application/xml'), { workdir: r.workdir, path: r.path });
+    a.showStart(true); await new Promise(res => setTimeout(res, 200));
+    const cards = document.querySelectorAll('#user-templates .user-template').length; a.showStart(false);
+    const out = { name, listed: list.includes(name), path: r.path, docs: p.tree().length, sameDocs: p.tree().length === a.project.tree().length, cards };
+    await window.cymrx.templates.remove(name); out.removed = !(await window.cymrx.templates.list()).includes(name);
+    return out; })`);
+  log('templates:', JSON.stringify(tpl));
+  if (!tpl.listed || tpl.path !== null || !tpl.sameDocs || tpl.cards < 1 || !tpl.removed || /[\/:?]/.test(tpl.name)) throw new Error('templates wrong');
+
   /* ---------------- numbering schemes and PDF options ---------------- */
   const np = await js(`${E}.then(async a => { const r = a.project.addDocument('ScriptDocument', 'Numbering Test'); await a.openDocument(r); const ed = a.active.editor;
     ed.page.innerHTML = ''; const add = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.textContent = text; ed.page.append(p); return p; };
