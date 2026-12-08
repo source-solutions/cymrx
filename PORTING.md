@@ -53,11 +53,18 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
       files with inline preview (images, audio, video, text-as-plain-text),
       export/replace, drag-from-Finder, and an open-with-default-app guard
       that refuses programs and scripts.
-- [ ] **M4 — Catalog and breakdown**: master catalog and the 30+ item types
-      (Cast, Props, Wardrobe, Locations …) with their forms, tagging script text
-      for breakdown (department colours), scene details and breakdown sheets.
+- [x] **M4 — Catalog and breakdown**: catalog model over the original RDF
+      layout (typed items, `cx:members`, `cx:DepartmentList`, custom fields
+      at `<project>/NS/<form>-<field>`); catalog editor with 35 departments,
+      search/filter, per-type forms (actor, character, crew, location, prop,
+      wardrobe, generic), character→actor casting, "used in scenes";
+      sub-catalogs; script tagging (`span[class][ref]`, department colours,
+      click to open/remove), auto breakdown (cast from cues, locations from
+      headings), per-scene breakdown view with scene details and analysis
+      fields, breakdown sheets PDF; deleting an item untags it in all
+      scripts. *Deferred to M5:* item media (images attached to items).
 - [ ] **M5 — Storyboard and shots**: storyboard sequences/shots with images,
-      playback, printing; shot setup editor.
+      playback, printing; shot setup editor; media attached to catalog items.
 - [ ] **M6 — Scheduling**: stripboard schedule, shoot days, calendar, locked pages,
       call sheets, and the schedule/script/scene/shoot-day reports.
 - [ ] **M7 — Polish and distribution**: preferences, localisation (upstream

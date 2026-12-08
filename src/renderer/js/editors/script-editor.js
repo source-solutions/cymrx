@@ -47,7 +47,9 @@ export class ScriptEditor {
     this.page.addEventListener('drop', (e) => e.preventDefault());
     this.page.addEventListener('click', (e) => {
       const note = e.target.closest?.('span.note');
-      if (note) this.app.editNote?.(this, note);
+      if (note) { this.app.editNote?.(this, note); return; }
+      const tag = e.target.closest?.('span[ref]');
+      if (tag && this.page.classList.contains('show-tags') && window.getSelection().isCollapsed) this.app.editTag?.(this, tag);
     });
     this._selHandler = () => this.onSelectionChange();
     document.addEventListener('selectionchange', this._selHandler);

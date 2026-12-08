@@ -27,3 +27,19 @@
 .rich-print p { margin: 0 0 .7em; }
 .rich-print.kind-outline { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 11pt; }
 @media print { .rich-print h1, .rich-print h2, .rich-print h3 { break-after: avoid; } }
+
+/* breakdown sheets */
+.bd-print { font: 10pt/1.35 "Helvetica Neue", Arial, sans-serif; color: #000; }
+.bd-sheet { break-after: page; page-break-after: always; }
+.bd-sheet:last-child { break-after: auto; page-break-after: auto; }
+.bd-sheet header { display: flex; justify-content: space-between; border-bottom: 2px solid #000; padding-bottom: 4px; margin-bottom: 8px; }
+.bd-sheet .bd-title { font-weight: 700; letter-spacing: .08em; }
+.bd-meta { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+.bd-meta td { border: 1px solid #999; padding: 2px 6px; }
+.bd-meta tr:first-child td { font-size: 8pt; color: #555; text-transform: uppercase; }
+.bd-heading { font: 700 11pt "Courier New", monospace; margin: 6px 0; }
+.bd-synopsis { margin-bottom: 8px; }
+.bd-print-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.bd-print-box { border: 1px solid #999; border-top: 4px solid; min-height: 1.1in; padding: 4px 6px; break-inside: avoid; }
+.bd-print-box h5 { margin: 0 0 3px; font-size: 8pt; text-transform: uppercase; }
+.bd-print-box ul { margin: 0; padding-left: 14px; }

@@ -13,6 +13,9 @@ import { renderPrint } from './print.js';
 import { RichTextEditor, OutlineCards } from './editors/rich-text-editor.js';
 import { CharacterOutlineEditor, BookmarkEditor, ExternalFileEditor, isWebURL } from './editors/item-editors.js';
 import { NS, lit } from './rdf.js';
+import { Catalog, DEPARTMENTS, DEPT_BY_CLASS } from './catalog.js';
+import { CatalogEditor } from './editors/catalog-editor.js';
+import { ScriptBreakdown, tagSelection, removeTag, untagItem, autoBreakdown, renderBreakdownSheets, tagStyles } from './editors/script-breakdown.js';
 import { PAPER } from './pagination.js';
 import { parseFountain, toFountain } from './importer.js';
 
@@ -57,6 +60,9 @@ class App {
     this.active = null;
     this.selected = null;
     document.body.classList.toggle('not-mac', api.platform !== 'darwin');
+    const st = document.createElement('style');
+    st.textContent = tagStyles();
+    document.head.append(st);
     this.bind();
   }
 
@@ -152,6 +158,12 @@ class App {
         if (ed instanceof RichTextEditor && ed.kind === 'outline') return this.active.view === 'cards' ? this.showRichView(ed) : this.showOutlineCards(ed);
         return ed instanceof ScriptEditor && this.toggleCards(ed);
       case 'add-file': return this.addFile();
+      case 'tag': return ed instanceof ScriptEditor && this.tagDialog(ed);
+      case 'show-tags': if (ed instanceof ScriptEditor) { ed.page.classList.toggle('show-tags'); this.renderToolbar(); } return;
+      case 'auto-breakdown': return ed instanceof ScriptEditor && this.runAutoBreakdown(ed);
+      case 'breakdown': return ed instanceof ScriptEditor && (this.active.view === 'breakdown' ? this.showScriptView(ed) : this.showBreakdown(ed));
+      case 'breakdown-sheets': return ed instanceof ScriptEditor && this.exportBreakdownSheets(ed);
+      case 'catalog': return this.project && this.openDocument(this.project.masterCatalog);
       case 'report': return ed instanceof ScriptEditor && this.showReport(ed);
       case 'import': return this.importScript();
       case 'export': return this.exportScript();
@@ -455,6 +467,7 @@ class App {
     else if (type === 'CharacterOutlineDocument') editor = new CharacterOutlineEditor(args);
     else if (type === 'BookmarkDocument') editor = new BookmarkEditor(args);
     else if (type === 'ExternalDocument') editor = new ExternalFileEditor(args);
+    else if (type === 'CatalogDocument') editor = new CatalogEditor(args);
     else editor = new PlaceholderEditor(p, res, type);
 
     const host = document.createElement('div');
@@ -493,6 +506,7 @@ class App {
     this.renderToolbar();
     this.renderSceneNav();
     if (entry.view === 'cards') entry.cards?.render();
+    else if (entry.view === 'breakdown') entry.breakdown?.render();
     else if (entry.editor instanceof RichTextEditor) requestAnimationFrame(() => entry.editor.focus());
     else requestAnimationFrame(() => { entry.editor.focus?.(); entry.editor.paginate?.(); });
   }
@@ -555,8 +569,9 @@ class App {
     seg.className = 'segmented';
     const bScript = mk('Script', () => this.showScriptView(ed));
     const bCards = mk('Cards', () => this.showCards(ed), 'Index cards (scenes)');
-    (entry.view === 'cards' ? bCards : bScript).classList.add('on');
-    seg.append(bScript, bCards);
+    const bBreak = mk('Breakdown', () => this.showBreakdown(ed), 'Scene breakdown');
+    ({ cards: bCards, breakdown: bBreak }[entry.view] || bScript).classList.add('on');
+    seg.append(bScript, bCards, bBreak);
 
     const sel = document.createElement('select');
     sel.id = 'element-select';
@@ -567,12 +582,38 @@ class App {
       o.textContent = `${label}   ⌘${i + 1}`;
       sel.append(o);
     }
-    sel.disabled = entry.view === 'cards' || ed.isLocked;
+    sel.disabled = entry.view !== 'script' || ed.isLocked;
     sel.addEventListener('change', () => { ed.setFormat(sel.value); ed.focus(); });
+
+    if (entry.view === 'breakdown') {
+      const grow0 = document.createElement('span'); grow0.className = 'grow';
+      bar.append(seg,
+        mk('Auto Breakdown', () => this.runAutoBreakdown(ed), 'Add cast from character cues and locations from scene headings'),
+        mk('Breakdown Sheets PDF', () => this.exportBreakdownSheets(ed)),
+        mk('Open Catalog', () => this.openDocument(this.project.masterCatalog)),
+        grow0);
+      return;
+    }
+    const tag = document.createElement('select');
+    tag.title = 'Tag the selected words as a production item (⇧⌘T)';
+    tag.append(new Option('Tag as…', ''));
+    for (const d of DEPARTMENTS) tag.append(new Option(d.label, d.id));
+    tag.disabled = entry.view !== 'script' || ed.isLocked;
+    tag.addEventListener('mousedown', () => { this._tagRange = window.getSelection().rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null; });
+    tag.addEventListener('change', () => {
+      const id = tag.value; tag.value = '';
+      if (!id) return;
+      if (this._tagRange) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(this._tagRange); }
+      this.tagWith(ed, id);
+    });
+    const showTags = mk(ed.page.classList.contains('show-tags') ? 'Hide Tags' : 'Show Tags', () => {
+      ed.page.classList.toggle('show-tags');
+      this.renderToolbar();
+    }, 'Highlight tagged production items');
 
     const grow = document.createElement('span'); grow.className = 'grow';
     const stat = document.createElement('span'); stat.className = 'stat'; stat.id = 'script-stats';
-    const items = [seg, sel,
+    const items = [seg, sel, tag, showTags,
       mk('Title Page', () => this.titlePageDialog(ed)),
       mk('Scenes #', () => this.sceneNumbersDialog(ed), 'Scene numbering'),
       mk('Revise…', () => this.createRevisionDialog(ed), 'Start a new revision'),
@@ -644,9 +685,25 @@ class App {
     requestAnimationFrame(() => { if (target) target.scrollIntoView({ block: 'center' }); ed.focus(); });
   }
 
+  showBreakdown(ed) {
+    const entry = this.active;
+    if (!entry || entry.editor !== ed) return;
+    if (!entry.breakdown) {
+      entry.breakdown = new ScriptBreakdown(ed);
+      entry.host.append(entry.breakdown.el);
+    }
+    entry.breakdown.render();
+    ed.el.hidden = true;
+    if (entry.cards) entry.cards.el.hidden = true;
+    entry.breakdown.el.hidden = false;
+    entry.view = 'breakdown';
+    this.renderToolbar();
+  }
+
   showCards(ed) {
     const entry = this.active;
     if (!entry || entry.editor !== ed) return;
+    if (entry.breakdown) entry.breakdown.el.hidden = true;
     if (!entry.cards) {
       entry.cards = new ScriptCards(ed);
       entry.host.append(entry.cards.el);
@@ -662,6 +719,7 @@ class App {
     const entry = [...this.editors.values()].find((e) => e.editor === ed);
     if (!entry) return;
     if (entry.cards) entry.cards.el.hidden = true;
+    if (entry.breakdown) entry.breakdown.el.hidden = true;
     ed.el.hidden = false;
     entry.view = 'script';
     if (this.active === entry) this.renderToolbar();
@@ -792,6 +850,83 @@ class App {
     document.body.append(dlg);
     dlg.addEventListener('close', () => dlg.remove());
     dlg.showModal();
+  }
+
+  tagWith(ed, deptId) {
+    const r = tagSelection(ed, deptId);
+    if (!r.startsWith('http') && !r.startsWith('rdf:')) return this.toast(r);
+    ed.page.classList.add('show-tags');
+    this.renderToolbar();
+    const c = new Catalog(this.project);
+    this.toast(`Tagged “${c.title(r)}” as ${DEPARTMENTS.find((d) => d.id === deptId).label}`);
+  }
+
+  async tagDialog(ed) {
+    const sel = window.getSelection();
+    const range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    if (!range || range.collapsed) return this.toast('Select the words to tag first.');
+    const v = await this.formDialog('Tag Production Item', [['dept', 'Department', 'Props', DEPARTMENTS.map((d) => d.label)]]);
+    if (!v) return;
+    sel.removeAllRanges(); sel.addRange(range);
+    this.tagWith(ed, DEPARTMENTS.find((d) => d.label === v.dept).id);
+  }
+
+  async editTag(ed, span) {
+    const c = new Catalog(this.project);
+    const item = span.getAttribute('ref');
+    const dept = DEPT_BY_CLASS[span.className];
+    const known = this.project.g.has(item);
+    const r = await api.dialogs.confirm({
+      message: known ? `${c.title(item)}` : 'Unknown item',
+      detail: known ? `${dept?.label || 'Item'} — tagged in this scene.` : 'This tag refers to an item that is no longer in the catalog.',
+      buttons: known ? ['Open in Catalog', 'Remove Tag', 'Cancel'] : ['Remove Tag', 'Cancel'],
+      cancelId: known ? 2 : 1,
+    });
+    if (known && r === 0) this.openCatalogItem(item);
+    else if ((known && r === 1) || (!known && r === 0)) removeTag(ed, span);
+  }
+
+  async openCatalogItem(item) {
+    await this.openDocument(this.project.masterCatalog);
+    const e = this.editors.get(this.project.masterCatalog);
+    e?.editor.select?.(item);
+  }
+
+  async runAutoBreakdown(ed) {
+    const n = autoBreakdown(ed);
+    this.toast(n ? `Added ${n} item${n === 1 ? '' : 's'} to scene breakdowns.` : 'Breakdowns already include all cast and locations.', 3000);
+    if (this.active?.breakdown) this.active.breakdown.render();
+  }
+
+  async exportBreakdownSheets(ed) {
+    const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)} - Breakdown.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
+    if (!file) return;
+    const host = $('#print-root');
+    host.replaceChildren(renderBreakdownSheets(ed, this.project.title));
+    try {
+      await api.printToPDF(file, { pageSize: 'Letter', margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 }, printBackground: true });
+      this.toast('Breakdown sheets exported');
+    } finally { host.replaceChildren(); }
+  }
+
+  /** A catalog item was deleted: remove its tags from all scripts. */
+  async untagEverywhere(item) {
+    const p = this.project;
+    for (const { editor } of this.editors.values()) if (editor instanceof ScriptEditor) untagItem(editor, item);
+    const open = new Set([...this.editors.values()].map((e) => e.res));
+    for (const r of p.scripts()) {
+      if (open.has(r) || !p.localFile(r)) continue;
+      const html = await api.project.readText(p.workdir, p.localFile(r));
+      if (!html || !html.includes(item)) continue;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const spans = doc.querySelectorAll(`span[ref="${CSS.escape(item)}"]`);
+      if (!spans.length) continue;
+      spans.forEach((s) => s.replaceWith(...s.childNodes));
+      const out = '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">\n' + doc.documentElement.outerHTML;
+      await api.project.writeText(p.workdir, p.localFile(r), out);
+      p.dirty = true;
+    }
+    this.renderTitle();
   }
 
   async findDialog() {

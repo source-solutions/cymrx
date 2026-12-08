@@ -68,6 +68,16 @@ async function run(win) {
     if (!tree.length) throw new Error('library is empty after opening fixture');
     const paras = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
     log('script paragraphs loaded:', paras);
+    const fx = await js(`import('./js/app.js').then(async m => { const a = m.default; const scriptRes = a.active && a.active.res;
+      await a.openDocument(a.project.masterCatalog); await new Promise(r => setTimeout(r, 200));
+      const items = document.querySelectorAll('.editor-host:not([hidden]) .catalog-item').length;
+      const first = document.querySelector('.editor-host:not([hidden]) .catalog-item'); if (first) first.click();
+      const fields = document.querySelectorAll('.editor-host:not([hidden]) .form-row').length;
+      let groups = 0;
+      if (scriptRes && a.editors.get(scriptRes).editor.mode) { a.activate(scriptRes); a.showBreakdown(a.active.editor);
+        groups = document.querySelectorAll('.editor-host:not([hidden]) .bd-scenes li').length; a.showScriptView(a.active.editor); }
+      return { items, fields, breakdownScenes: groups }; })`);
+    log('fixture catalog:', JSON.stringify(fx));
   }
 
   // New film project and type a short scene through the flow rules.
@@ -254,6 +264,67 @@ async function run(win) {
   await js(`${E}.then(a => a.activate(arguments[0]))`.replace('arguments[0]', JSON.stringify(scriptRes)));
   await sleep(200);
 
+  /* ---------------- milestone 4 ---------------- */
+  // Tag the word "kettle" in the first action as a prop.
+  const tagged = await js(`${E}.then(a => { const ed = a.active.editor; const p = ed.page.querySelector('p.action');
+    const t = [...p.childNodes].find(n => n.nodeType === 3 && n.nodeValue.includes('kettle')); const i = t.nodeValue.indexOf('kettle');
+    const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 6); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    a.tagWith(ed, 'Props'); const span = ed.page.querySelector('span.props[ref]');
+    return span ? { text: span.textContent, ref: span.getAttribute('ref') } : null; })`);
+  log('tagged:', JSON.stringify(tagged && tagged.text));
+  if (!tagged || tagged.text !== 'kettle') throw new Error('tagging failed');
+  const sceneBd = await js(`${E}.then(async a => { const { Catalog } = await import('./js/catalog.js'); const ed = a.active.editor; const c = new Catalog(a.project);
+    const scene = ed.sceneRecord(ed.page.querySelector('p.sceneheading'));
+    return c.sceneBreakdown(scene).map(g => g.dept.id + ':' + g.items.map(i => c.title(i)).join(',')); })`);
+  log('scene 1 breakdown:', sceneBd.join(' | '));
+  if (!sceneBd.includes('Props:kettle')) throw new Error('tagged item not in scene breakdown');
+
+  // Auto breakdown adds cast and locations.
+  await js(`${E}.then(a => a.runAutoBreakdown(a.active.editor))`);
+  const cast = await js(`${E}.then(async a => { const { Catalog } = await import('./js/catalog.js'); const c = new Catalog(a.project);
+    return { cast: c.items().filter(r => c.typeOf(r) === 'Cast').map(r => c.title(r)).sort(), locs: c.items().filter(r => c.typeOf(r) === 'Location').length,
+      tessScenes: c.scenesUsing(c.find('Cast', 'TESS')).length }; })`);
+  log('catalog after auto breakdown:', JSON.stringify(cast));
+  if (cast.cast.join(',') !== 'MARA,RAY,TESS' || cast.locs < 3 || cast.tessScenes !== 6) throw new Error('auto breakdown wrong');
+
+  // Breakdown view renders.
+  await js(`${E}.then(a => a.showBreakdown(a.active.editor))`);
+  const bdGroups = await js(`document.querySelectorAll('.editor-host:not([hidden]) .bd-group').length`);
+  if (bdGroups < 2) throw new Error('breakdown view shows no groups');
+  await js(`${E}.then(a => a.showScriptView(a.active.editor))`);
+
+  // Catalog editor: open, set a custom field via the form.
+  const scriptRes4 = await js(`${E}.then(a => a.active.res)`);
+  await js(`${E}.then(async a => { const { Catalog } = await import('./js/catalog.js'); await a.openCatalogItem(new Catalog(a.project).find('Props', 'kettle')); })`);
+  await sleep(200);
+  const formOk = await js(`(() => { const rows = [...document.querySelectorAll('.editor-host:not([hidden]) .form-row')];
+    const cost = rows.find(r => r.querySelector('span').textContent === 'Cost').querySelector('input');
+    cost.value = '8.00'; cost.dispatchEvent(new Event('change'));
+    return { items: document.querySelectorAll('.editor-host:not([hidden]) .catalog-item').length,
+      used: document.querySelector('.editor-host:not([hidden]) .form-used h4').textContent }; })()`);
+  log('catalog:', JSON.stringify(formOk));
+  if (formOk.items < 7 || formOk.used !== 'Used in 1 scene') throw new Error('catalog editor wrong');
+  const costPred = await js(`${E}.then(async a => { const { Catalog } = await import('./js/catalog.js'); const c = new Catalog(a.project); const k = c.find('Props', 'kettle');
+    return [...a.project.g.subjects.get(k).keys()].find(x => x.endsWith('/NS/prop-cost')) ? c.get(k, 'cost') : null; })`);
+  if (costPred !== '8.00') throw new Error('custom field not stored as <project>/NS/prop-cost');
+
+  // Delete RAY from the catalog: removed from scenes.
+  await js(`${E}.then(async a => { const { Catalog } = await import('./js/catalog.js'); const c = new Catalog(a.project); const ray = c.find('Cast', 'RAY');
+    c.removeItem(ray); await a.untagEverywhere(ray); })`);
+
+  // Breakdown sheets PDF: one page per (non-omitted) scene.
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
+  const bdPdf = path.join(os.tmpdir(), `cymrx-bd-${process.pid}.pdf`);
+  const nScenes = await js(`${E}.then(async a => { const { renderBreakdownSheets } = await import('./js/editors/script-breakdown.js'); const ed = a.active.editor;
+    const root = renderBreakdownSheets(ed, 'Smoke'); document.getElementById('print-root').replaceChildren(root);
+    await window.cymrx.printToPDF(${JSON.stringify(bdPdf)}, { pageSize: 'Letter', margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 }, printBackground: true });
+    document.getElementById('print-root').replaceChildren(); return root.querySelectorAll('.bd-sheet').length; })`);
+  const bdPages = (fs.readFileSync(bdPdf).toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  log('breakdown sheets:', nScenes, 'scenes,', bdPages, 'pages');
+  if (bdPages !== nScenes) throw new Error('breakdown sheet pages != scenes');
+  fs.copyFileSync(bdPdf, path.join(os.tmpdir(), 'cymrx-smoke-breakdown.pdf'));
+  fs.unlinkSync(bdPdf);
+
   const beforeSave = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
   // Save a copy and verify the archive.
   await js(`import('./js/app.js').then(async m => { const a = m.default; const api = window.cymrx;
@@ -288,6 +359,14 @@ async function run(win) {
     const ext = find('ExternalDocument');
     return { textOk, charOk, bookmark: p.g.str(bm, 'http://purl.org/dc/elements/1.1/source'), extFile: p.localFile(ext) }; })`);
   log('after reopen:', JSON.stringify(m3check));
+  const m4check = await js(`${E}.then(async a => { const { Catalog } = await import('./js/catalog.js'); const c = new Catalog(a.project);
+    const k = c.find('Props', 'kettle'); const tess = c.find('Cast', 'TESS');
+    const scriptRes = a.project.scripts()[0]; await a.openDocument(scriptRes); await new Promise(r => setTimeout(r, 300));
+    const span = a.editors.get(scriptRes).editor.page.querySelector('span.props[ref]');
+    return { kettle: !!k, cost: k && c.get(k, 'cost'), tessScenes: tess ? c.scenesUsing(tess).length : 0, ray: !!c.find('Cast', 'RAY'),
+      spanRef: span && span.getAttribute('ref') === k }; })`);
+  log('M4 after reopen:', JSON.stringify(m4check));
+  if (!m4check.kettle || m4check.cost !== '8.00' || m4check.tessScenes !== 6 || m4check.ray || !m4check.spanRef) throw new Error('M4 data lost on save');
   if (!m3check.textOk || !m3check.charOk || m3check.bookmark !== 'https://example.com/ref' || !m3check.extFile) throw new Error('M3 content lost on save');
 
   await win.webContents.capturePage().then((img) =>

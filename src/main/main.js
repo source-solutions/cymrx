@@ -148,6 +148,7 @@ function buildMenu() {
         { label: 'Page Setup…', click: () => send('page-setup') },
         { type: 'separator' },
         { label: 'Index Cards', accelerator: 'CmdOrCtrl+Alt+C', click: () => send('cards') },
+        { label: 'Breakdown', accelerator: 'CmdOrCtrl+Alt+B', click: () => send('breakdown') },
         { label: 'Script Report', accelerator: 'CmdOrCtrl+Alt+R', click: () => send('report') },
         { type: 'separator' },
         {
@@ -159,6 +160,17 @@ function buildMenu() {
           ],
         },
         { label: 'Lock / Unlock Script', click: () => send('lock') },
+      ],
+    },
+    {
+      label: 'Production',
+      submenu: [
+        { label: 'Tag Selection…', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('tag') },
+        { label: 'Show / Hide Tags', click: () => send('show-tags') },
+        { label: 'Auto Breakdown', click: () => send('auto-breakdown') },
+        { type: 'separator' },
+        { label: 'Master Catalog', accelerator: 'CmdOrCtrl+Alt+K', click: () => send('catalog') },
+        { label: 'Breakdown Sheets PDF…', click: () => send('breakdown-sheets') },
       ],
     },
     {
