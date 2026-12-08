@@ -34,13 +34,14 @@ git clone --depth 1 https://github.com/tmhorne/celtx.git upstream/celtx
 
 Packages are built with electron-builder; output goes to `dist/`. Build each
 platform on that platform (electron-builder's cross-platform helpers do not
-run on Apple Silicon Macs).
+run on Apple Silicon Macs). Each command builds both Intel and ARM; add
+`--x64` or `--arm64` to `npx electron-builder` to build just one.
 
 | Platform | Command | Output |
 |---|---|---|
 | macOS (Apple Silicon + Intel) | `npm run dist:mac` | `Cymrx-<version>-arm64.dmg`, `Cymrx-<version>.dmg`, zips |
-| Windows x64 | `npm run dist:win` | `Cymrx Setup <version>.exe` (NSIS) |
-| Linux x64 | `npm run dist:linux` | `Cymrx-<version>.AppImage`, `cymrx_<version>_amd64.deb` |
+| Windows (x64 + ARM64) | `npm run dist:win` | `Cymrx Setup <version>.exe` (NSIS, both architectures) |
+| Linux (x64 + ARM64) | `npm run dist:linux` | `Cymrx-<version>.AppImage`, `Cymrx-<version>-arm64.AppImage`, `.deb` for amd64 and arm64 |
 
 All installers register the `.celtx` file type, so projects open from
 Finder/Explorer/file managers. On Windows and Linux a second launch with a
