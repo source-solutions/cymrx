@@ -146,6 +146,7 @@ function buildMenu() {
         item('menu.import', 'import'),
         item('menu.export', 'export'),
         { type: 'separator' },
+        { label: 'Print Preview…', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('print-preview') },
         item('menu.print', 'print', 'CmdOrCtrl+P'),
         { type: 'separator' },
         item('menu.closeTab', 'close-tab', 'CmdOrCtrl+W'),
@@ -219,6 +220,7 @@ function buildMenu() {
       label: tr('menu.view'),
       submenu: [
         item('menu.toggleLibrary', 'toggle-library', 'CmdOrCtrl+Alt+L'),
+        { label: 'Script Sidebar', accelerator: 'CmdOrCtrl+Alt+S', click: () => send('toggle-sidebar') },
         { type: 'separator' },
         { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
         { type: 'separator' },

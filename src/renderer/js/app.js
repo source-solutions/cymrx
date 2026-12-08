@@ -8,7 +8,8 @@ import { Project, DOCTYPES, DOCTYPE_BY_ID } from './project.js';
 import { MODES, DOCTYPE_MODE, elementLabel } from './formats.js';
 import { ScriptEditor, REVISION_COLOURS, paragraphText, formatRuns } from './editors/script-editor.js';
 import { ScriptCards } from './editors/script-cards.js';
-import { scriptReport, renderReport, formatEighths as formatEighthsShort } from './editors/script-report.js';
+import { scriptReport, renderReport, renderShotList, formatEighths as formatEighthsShort } from './editors/script-report.js';
+import { ScriptSidebar } from './editors/script-sidebar.js';
 import { renderPrint } from './print.js';
 import { RichTextEditor, OutlineCards } from './editors/rich-text-editor.js';
 import { CharacterOutlineEditor, BookmarkEditor, ExternalFileEditor, isWebURL } from './editors/item-editors.js';
@@ -310,6 +311,8 @@ class App {
       case 'export': return this.exportScript();
       case 'find': return this.findDialog();
       case 'toggle-library': return document.body.classList.toggle('hide-library');
+      case 'toggle-sidebar': return ed instanceof ScriptEditor && this.toggleSidebar(ed);
+      case 'print-preview': return this.printPreview();
       case 'preferences': return this.preferencesDialog();
       case 'about': return api.dialogs.confirm({ type: 'info', message: 'Cymrx', detail: 'A screenwriting and pre-production suite.\n\nDerived from the Celtx 2.9.7 source code, used under the Mozilla Public License 2.0. Cymrx is not affiliated with Celtx Inc.\nTranslations from the Celtx 2.9.7 locales (MPL 2.0).', buttons: ['OK'], cancelId: 0 });
       default: return this.toast(`“${cmd}” is not available yet.`);
@@ -647,6 +650,7 @@ class App {
     for (const e of this.editors.values()) {
       e.host.hidden = e !== entry;
       e.tab.classList.toggle('active', e === entry);
+      if (e.sidebar) e.sidebar.el.hidden = e !== entry || !e.host.classList.contains('with-sidebar');
     }
     this.active = entry;
     this.select(res);
@@ -668,6 +672,7 @@ class App {
       this.renderTitle();
     }
     entry.editor.destroy?.();
+    entry.sidebar?.el.remove();
     entry.host.remove();
     entry.tab.remove();
     this.editors.delete(res);
@@ -691,6 +696,7 @@ class App {
 
   onElementChanged(editor, cls) {
     if (this.active?.editor !== editor) return;
+    if (this.active.sidebar && !this.active.sidebar.el.hidden) this.active.sidebar.update();
     const sel = $('#element-select');
     if (sel && cls) sel.value = cls;
     const p = editor.currentParagraph?.();
@@ -1092,6 +1098,12 @@ class App {
       ['scenecontd', 'CONTINUED at scene page breaks', yn(o.sceneContinueds), ['no', 'yes']],
       ['scenebreak', 'Start each scene on a new page', yn(o.pageBreakPerScene), ['no', 'yes']],
       ['header', 'Header on every page', ed.meta['CX.pdfHeader'] || ''],
+      ...(ed.mode === 'radio' ? [
+        ['audioFormat', 'Audio format', { default: 'Standard', bbc_cue: 'BBC Cue', bbc_scene: 'BBC Scene' }[ed.meta['CX.audioFormat'] || 'default'], ['Standard', 'BBC Cue', 'BBC Scene']],
+        ['bbcShow', 'BBC: title of show', ed.meta['CX.bbcShowName'] || ''],
+        ['bbcSketch', 'BBC: title of sketch', ed.meta['CX.bbcSketchName'] || ''],
+        ['bbcContact', 'BBC: contact', ed.meta['CX.bbcContact'] || '', null, 'textarea'],
+      ] : []),
     ]);
     if (!v) return;
     if (v.paper !== ed.paperKey) ed.setPaper(v.paper);
@@ -1102,6 +1114,12 @@ class App {
     ed.setMeta('CX.pdfSceneContd', v.scenecontd === 'yes' ? 'true' : 'false');
     ed.setMeta('CX.pdfSceneBreak', v.scenebreak === 'yes' ? 'true' : 'false');
     ed.setMeta('CX.pdfHeader', v.header.trim());
+    if (ed.mode === 'radio') {
+      ed.setMeta('CX.audioFormat', { Standard: 'default', 'BBC Cue': 'bbc_cue', 'BBC Scene': 'bbc_scene' }[v.audioFormat] || 'default');
+      ed.setMeta('CX.bbcShowName', v.bbcShow.trim());
+      ed.setMeta('CX.bbcSketchName', v.bbcSketch.trim());
+      ed.setMeta('CX.bbcContact', v.bbcContact.trim());
+    }
     ed.afterChange();
   }
 
@@ -1225,6 +1243,12 @@ class App {
     dlg.className = 'dlg report-dlg';
     dlg.append(renderReport(data, `${this.project.docTitle(ed.res)} — Script Report`));
     const menu = document.createElement('menu');
+    if (data.shots.length) {
+      const sl = document.createElement('button');
+      sl.textContent = 'Shot List PDF…';
+      sl.addEventListener('click', () => this.exportHTMLToPDF(renderShotList(data, this.project.docTitle(ed.res)), `${this.project.docTitle(ed.res)} - Shot List.pdf`));
+      menu.append(sl);
+    }
     const close = document.createElement('button');
     close.textContent = 'Close'; close.className = 'primary';
     close.addEventListener('click', () => dlg.close());
@@ -1233,6 +1257,53 @@ class App {
     document.body.append(dlg);
     dlg.addEventListener('close', () => dlg.remove());
     dlg.showModal();
+  }
+
+  /** Show the typeset pages exactly as the PDF will print them. */
+  printPreview() {
+    const ed = this.active?.editor;
+    if (!(ed instanceof ScriptEditor)) return this.toast('Open a script to preview it.');
+    const opts = this.printOptions(ed);
+    const { root, pageCount } = renderPrint(opts);
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg preview-dlg';
+    const head = document.createElement('div'); head.className = 'preview-head';
+    const title = document.createElement('h2');
+    title.textContent = `${this.project.docTitle(ed.res)} — ${pageCount} page${pageCount === 1 ? '' : 's'}${opts.titlePage ? ' + title page' : ''}`;
+    const zoom = document.createElement('select');
+    for (const z of ['50', '75', '100']) zoom.append(new Option(`${z}%`, z));
+    zoom.value = '75';
+    const pdf = document.createElement('button'); pdf.textContent = 'Export PDF…'; pdf.className = 'primary';
+    pdf.addEventListener('click', () => { dlg.close(); this.exportPDF(); });
+    const close = document.createElement('button'); close.textContent = 'Close';
+    close.addEventListener('click', () => dlg.close());
+    head.append(title, zoom, pdf, close);
+    const scroll = document.createElement('div'); scroll.className = 'preview-scroll';
+    const stage = document.createElement('div'); stage.className = 'preview-stage';
+    stage.append(root);
+    scroll.append(stage);
+    const apply = () => stage.style.setProperty('--preview-zoom', String(Number(zoom.value) / 100));
+    zoom.addEventListener('change', apply);
+    apply();
+    dlg.append(head, scroll);
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.showModal();
+    return { dlg, pageCount, titlePage: !!opts.titlePage };
+  }
+
+  toggleSidebar(ed) {
+    const entry = [...this.editors.values()].find((e) => e.editor === ed);
+    if (!entry) return;
+    if (!entry.sidebar) {
+      entry.sidebar = new ScriptSidebar(ed);
+      $('#editors').append(entry.sidebar.el);
+      entry.sidebar.el.hidden = true;
+    }
+    const show = entry.sidebar.el.hidden;
+    entry.sidebar.el.hidden = !show;
+    entry.host.classList.toggle('with-sidebar', show);
+    if (show) entry.sidebar.update(true);
   }
 
   tagWith(ed, deptId) {
@@ -1358,6 +1429,9 @@ class App {
       lockedBreaks: ed.lockedBreaks(paras),
       layout: ed.pdfOptions(),
       header: ed.meta['CX.pdfHeader'] || '',
+      audioFormat: ed.meta['CX.audioFormat'] || 'default',
+      bbcShowName: ed.meta['CX.bbcShowName'] || '',
+      bbcSketchName: ed.meta['CX.bbcSketchName'] || '',
       mode: ed.mode,
       paperKey: ed.paperKey,
       numbering: ed.meta['CX.sceneNumbering'] || 'none',
@@ -1367,7 +1441,7 @@ class App {
         title: this.project.docTitle(ed.res),
         byline: ed.meta['CX.byline'] || (ed.meta.Author ? `Written by\n\n${ed.meta.Author}` : ''),
         source: ed.meta['DC.source'] || '',
-        contact: ed.meta['CX.contact'] || '',
+        contact: [ed.meta['CX.contact'], ed.mode === 'radio' && ed.meta['CX.audioFormat']?.startsWith('bbc') ? ed.meta['CX.bbcContact'] : ''].filter(Boolean).join('\n'),
         rights: ed.meta['DC.rights'] || '',
       } : null,
     };

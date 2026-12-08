@@ -617,6 +617,57 @@ async function run(win) {
   if (!/EXT\. PIER - NIGHT/.test(fountainText) || !/Title: Pier Lights/.test(fountainText)) throw new Error('Fountain export broke');
   await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode === 'film' && a.project.docTitle(k) === 'Screenplay'); if (r) a.activate(r); })`);
 
+  /* ---------------- BBC formats, shot list, preview, sidebar ---------------- */
+  const rem = await js(`${E}.then(async a => { const out = {};
+    // Audio play with two scenes; enough speeches to cross a page.
+    const r = a.project.addDocument('RadioDocument', 'Radio Test'); await a.openDocument(r); const ed = a.active.editor;
+    ed.page.innerHTML = ''; const add = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.textContent = text; ed.page.append(p); };
+    for (const sc of ['STUDIO', 'GARDEN']) { add('sceneheading', sc); add('sound', 'SOUND: A door opens');
+      for (let i = 0; i < 14; i++) { add('character', i % 2 ? 'MAY' : 'TOM'); add('dialog', 'Line ' + i + ' in the ' + sc.toLowerCase() + ', spoken clearly and not too fast.'); } }
+    ed.afterChange();
+    const { renderPrint } = await import('./js/print.js');
+    const nums = (fmt) => { ed.setMeta('CX.audioFormat', fmt); ed.setMeta('CX.bbcShowName', 'Test Hour'); ed.setMeta('CX.bbcSketchName', 'Door');
+      const o = a.printOptions(ed); o.titlePage = null; const { root } = renderPrint(o);
+      return [...root.querySelectorAll('.print-page')].map(pg => [...pg.querySelectorAll('.pl')].filter(l => /^\\d+\\.$/.test(l.textContent) && parseFloat(l.style.left) < 144).map(l => Number(l.textContent.slice(0, -1)))); };
+    const cuePages = nums('bbc_cue'); const scenePages = nums('bbc_scene');
+    out.pages = cuePages.length; out.cueRestarts = cuePages.every(p => !p.length || p[0] === 1);
+    out.cueTotal = cuePages.flat().length;
+    out.sceneMax = Math.max(...scenePages.flat()); out.sceneRestartsOnPage2 = scenePages[1] && scenePages[1][0] !== 1;
+    const o = a.printOptions(ed); o.titlePage = null; out.header = renderPrint(o).root.textContent.includes('Test Hour — Door');
+    ed.setMeta('CX.audioFormat', 'default'); const o2 = a.printOptions(ed); o2.titlePage = null;
+    out.standardNoNumbers = ![...renderPrint(o2).root.querySelectorAll('.pl')].some(l => /^\\d+\\.$/.test(l.textContent) && parseFloat(l.style.left) < 144);
+    // Shot list in a film script.
+    const r2 = a.project.addDocument('ScriptDocument', 'Shots Test'); await a.openDocument(r2); const fe = a.active.editor; fe.page.innerHTML = '';
+    const fadd = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.textContent = text; fe.page.append(p); return p; };
+    const h1 = fadd('sceneheading', 'INT. MILL - DAY'); fadd('shot', 'WIDE ON THE WHEEL'); fadd('action', 'Water turns it.'); fadd('shot', 'CLOSE ON GEARS');
+    const h2 = fadd('sceneheading', 'EXT. RIVER - DAY'); fadd('shot', 'AERIAL OVER THE RIVER'); fe.afterChange();
+    const { scriptReport } = await import('./js/editors/script-report.js');
+    out.shots = scriptReport(fe.paragraphData(), fe.layout(), fe.paperKey).shots.map(x => x.number).join(',');
+    // Print preview page count matches the PDF renderer.
+    a.activate(r); const pv = a.printPreview(); out.previewPages = pv.dlg.querySelectorAll('.print-page').length; out.previewCount = pv.pageCount + (pv.titlePage ? 1 : 0);
+    out.previewTitle = pv.dlg.querySelector('h2').textContent; pv.dlg.close();
+    // Sidebar follows the cursor and shows breakdown, notes, media.
+    a.activate(r2); a.toggleSidebar(fe); const sb = a.active.sidebar;
+    fe.placeCaret(h2, 0); sb.update(); out.sidebarScene = sb.el.querySelector('.ss-scene').textContent;
+    fe.placeCaret(h1.nextElementSibling, 0); sb.update(); out.sidebarScene1 = sb.el.querySelector('.ss-scene').textContent;
+    sb.el.querySelector('.ss-add input').value = 'Water wheel'; sb.el.querySelector('.ss-add').dispatchEvent(new Event('submit', { cancelable: true }));
+    out.sidebarItems = [...sb.el.querySelectorAll('.ss-item a')].map(x => x.textContent).join(',');
+    fe.placeCaret(h1.nextElementSibling, 'end'); fe.insertNote('Check the flow rate'); sb.tab = 'notes'; sb.update(true);
+    out.sidebarNotes = [...sb.el.querySelectorAll('.ss-note-text')].map(x => x.textContent).join(',');
+    sb.tab = 'media'; sb.update(true); await new Promise(res => setTimeout(res, 200));
+    const { Media } = await import('./js/media.js'); const m = new Media(a.project); fe.syncScenes();
+    out.sceneMediaBefore = m.list(fe.sceneRecord(h1)).length;
+    out.sidebarVisible = !sb.el.hidden && a.active.host.classList.contains('with-sidebar');
+    a.toggleSidebar(fe); out.sidebarHidden = sb.el.hidden;
+    return out; })`);
+  log('remaining:', JSON.stringify(rem));
+  if (!(rem.pages >= 2) || !rem.cueRestarts || rem.cueTotal !== 30 || rem.sceneMax !== 15 || !rem.sceneRestartsOnPage2 || !rem.header || !rem.standardNoNumbers) throw new Error('BBC formats wrong');
+  if (rem.shots !== '1.1,1.2,2.1') throw new Error('shot list wrong');
+  if (rem.previewPages !== rem.previewCount) throw new Error('print preview page count wrong');
+  if (rem.sidebarScene !== 'EXT. RIVER - DAY' || rem.sidebarScene1 !== 'INT. MILL - DAY' || rem.sidebarItems !== 'Water wheel' || rem.sidebarNotes !== 'Check the flow rate' || !rem.sidebarVisible || !rem.sidebarHidden)
+    throw new Error('script sidebar wrong');
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode === 'film' && a.project.docTitle(k) === 'Screenplay'); if (r) a.activate(r); })`);
+
   /* ---------------- numbering schemes and PDF options ---------------- */
   const np = await js(`${E}.then(async a => { const r = a.project.addDocument('ScriptDocument', 'Numbering Test'); await a.openDocument(r); const ed = a.active.editor;
     ed.page.innerHTML = ''; const add = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.textContent = text; ed.page.append(p); return p; };

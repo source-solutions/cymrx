@@ -106,9 +106,14 @@ editors; side-by-side audio-visual printing; A4 for all PDFs.
 
 Beyond 2.9.7: Final Draft (.fdx) and Fountain import/export.
 
+Also added: BBC Cue / BBC Scene numbering for audio plays with show and
+sketch titles (2.9.7 produced the BBC layout on its typesetting server,
+which is not in the source; Cymrx follows the published BBC radio-script
+convention of numbering speeches and cues), shot list (in the script report
+and as a PDF), print preview, and the per-scene script sidebar (breakdown,
+notes, media).
+
 Remaining differences:
-- BBC (UK) script format and the shot-list output from the PDF options.
-- Find-character, print preview and the per-scene script sidebar.
 - Translation covers the main UI surfaces only.
 - Not ported on purpose: Celtx Studio / online sync and registration
   (the services no longer exist) and the script scratchpad (already

@@ -82,8 +82,15 @@ export function renderPrint(opts) {
   const numberLeft = opts.numbering === 'left' || opts.numbering === 'both';
   const numberRight = opts.numbering === 'right' || opts.numbering === 'both';
 
+  // BBC audio formats: number speeches and cues, restarting on each page
+  // (BBC Cue) or each scene (BBC Scene).
+  const bbc = opts.mode === 'radio' && (opts.audioFormat === 'bbc_cue' || opts.audioFormat === 'bbc_scene') ? opts.audioFormat : null;
+  let cue = 0;
+  const header = [opts.header, bbc && [opts.bbcShowName, opts.bbcSketchName].filter(Boolean).join(' — ')].filter(Boolean).join('   ');
+
   for (const page of pages) {
     const pg = el('section', 'print-page');
+    if (bbc === 'bbc_cue') cue = 0;
     const showNum = page.number > 1 || opts.showFirstPageNumber;
     if (showNum) {
       const n = el('div', 'pl page-number', `${page.label || page.number}.`);
@@ -91,8 +98,8 @@ export function renderPrint(opts) {
       n.style.right = `${1 * IN}px`;
       pg.append(n);
     }
-    if (opts.header) {
-      const hd = el('div', 'pl script-header', opts.header);
+    if (header) {
+      const hd = el('div', 'pl script-header', header);
       hd.style.top = `${0.5 * IN}px`;
       hd.style.left = `${LEFT}px`;
       pg.append(hd);
@@ -100,7 +107,7 @@ export function renderPrint(opts) {
     const revisedPage = page.items.some((it) => it.revised || (it.left || []).concat(it.right || []).some((x) => x.revised));
     if (opts.revision && revisedPage) {
       const r = el('div', 'pl revision-header', `${opts.revision.label}${opts.revision.date ? ' — ' + opts.revision.date : ''}`);
-      r.style.top = `${(opts.header ? 0.5 + 1 / 6 : 0.5) * IN}px`;
+      r.style.top = `${(header ? 0.5 + 1 / 6 : 0.5) * IN}px`;
       r.style.left = `${LEFT}px`;
       pg.append(r);
     }
@@ -147,6 +154,14 @@ export function renderPrint(opts) {
         }
         row += it.lines.length;
         continue;
+      }
+      if (bbc) {
+        if (it.cls === 'sceneheading' && bbc === 'bbc_scene') cue = 0;
+        const isCue = it.inlineName || (it.cls === 'character' && !it.contd) || ['sound', 'music', 'voice'].includes(it.cls);
+        if (isCue && !it.continued && !it.lineOffset) {
+          cue += 1;
+          pg.append(lineBox(`${cue}.`, -6, y0, 5, 'left'));
+        }
       }
       const starts = lineStarts(it);
       it.lines.forEach((line, k) => {

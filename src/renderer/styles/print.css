@@ -28,6 +28,9 @@
 .rich-print.kind-outline { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 11pt; }
 @media print { .rich-print h1, .rich-print h2, .rich-print h3 { break-after: avoid; } }
 
+/* preview pages reuse .print-page; keep print-doc styles available on screen */
+.preview-stage .print-doc { display: block; }
+
 /* breakdown sheets */
 .bd-print { font: 10pt/1.35 "Helvetica Neue", Arial, sans-serif; color: #000; }
 .bd-sheet { break-after: page; page-break-after: always; }

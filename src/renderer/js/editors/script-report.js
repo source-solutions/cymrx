@@ -37,6 +37,7 @@ export function scriptReport(paras, layout, paperKey = 'USLetter') {
     }
   }
   const scenes = [];
+  const shots = [];
   const cast = new Map();
   const locations = new Map();
   let scene = null;
@@ -55,6 +56,11 @@ export function scriptReport(paras, layout, paperKey = 'USLetter') {
       }
     }
     if (scene) scene.lines += lines.get(p.index) || 0;
+    if (p.cls === 'shot') {
+      const n = shots.filter((x) => x.sceneIndex === (scene ? scene.index : -1)).length + 1;
+      const sn = scene ? scene.number : '0';
+      shots.push({ sceneIndex: scene ? scene.index : -1, scene: sn, heading: scene ? scene.heading : '', number: `${sn}.${n}`, text: p.text, page: pageOf.get(p.index) || 1 });
+    }
     if (p.cls === 'character') {
       const name = p.text.replace(/\(.*?\)/g, '').replace(/\^$/, '').trim().toUpperCase();
       if (name) {
@@ -71,6 +77,7 @@ export function scriptReport(paras, layout, paperKey = 'USLetter') {
   return {
     pages: layout.pages.length,
     scenes,
+    shots,
     cast: [...cast.values()].map((c) => ({ ...c, scenes: c.scenes.size })).sort((a, b) => b.speeches - a.speeches),
     locations: [...locations.values()].map((l) => ({ ...l, ie: [...l.ie].join(', ') })).sort((a, b) => b.scenes - a.scenes),
   };
@@ -107,5 +114,37 @@ export function renderReport(data, title) {
       ['Scenes', (c) => c.scenes, true], ['First page', (c) => c.first, true]], data.cast),
     table('Locations', [['Location', (l) => l.location], ['Int/Ext', (l) => l.ie], ['Scenes', (l) => l.scenes, true]], data.locations),
   );
+  if (data.shots.length) root.append(table('Shots', SHOT_COLS, data.shots));
+  return root;
+}
+
+const SHOT_COLS = [['Shot', (s) => s.number], ['Scene', (s) => s.heading], ['Description', (s) => s.text], ['Page', (s) => s.page, true]];
+
+/** A printable shot list (scenes with their shots). */
+export function renderShotList(data, title) {
+  const root = document.createElement('div');
+  root.className = 'script-report shot-list-print';
+  const h = document.createElement('h1');
+  h.textContent = `${title} — Shot List`;
+  root.append(h);
+  let current = null;
+  let tbody = null;
+  for (const s of data.shots) {
+    if (s.sceneIndex !== current) {
+      current = s.sceneIndex;
+      const sec = document.createElement('h3');
+      sec.textContent = s.heading ? `${s.scene}. ${s.heading}` : 'Before the first scene';
+      const t = document.createElement('table');
+      const hr = t.createTHead().insertRow();
+      for (const c of ['Shot', 'Description', 'Page']) { const th = document.createElement('th'); th.textContent = c; hr.append(th); }
+      tbody = t.createTBody();
+      root.append(sec, t);
+    }
+    const tr = tbody.insertRow();
+    tr.insertCell().textContent = s.number;
+    tr.insertCell().textContent = s.text;
+    const pg = tr.insertCell(); pg.textContent = String(s.page); pg.className = 'num';
+  }
+  if (!data.shots.length) { const p = document.createElement('p'); p.textContent = 'This script has no shots.'; root.append(p); }
   return root;
 }

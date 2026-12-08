@@ -509,3 +509,32 @@ dialog.draft-view[open] { display: flex; }
 .cal-time-col { position: relative; border-left: 1px solid var(--line);
   background: repeating-linear-gradient(to bottom, transparent 0, transparent 39px, var(--line) 39px, var(--line) 40px); }
 .cal-event.timed { position: absolute; left: 2px; right: 2px; overflow: hidden; white-space: normal; margin: 0; border-left: 3px solid var(--accent); }
+
+/* script sidebar */
+.editor-host.with-sidebar { right: 300px; }
+.script-sidebar { position: absolute; top: 0; right: 0; bottom: 0; width: 300px; background: var(--pane); border-left: 1px solid var(--line);
+  overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.script-sidebar[hidden] { display: none; }
+.sb-tabs { align-self: stretch; }
+.sb-tabs button { flex: 1; }
+.ss-scene { font: 600 12px/1.3 var(--script-font, "Courier New", monospace); }
+.ss-body { display: flex; flex-direction: column; gap: 8px; }
+.ss-group h4 { margin: 4px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; border-left: 4px solid; padding-left: 6px; }
+.ss-item { display: flex; justify-content: space-between; align-items: center; padding-left: 10px; }
+.ss-item a { color: inherit; text-decoration: none; } .ss-item a:hover { text-decoration: underline; }
+.ss-add { display: flex; gap: 4px; } .ss-add input { flex: 1; min-width: 0; } .ss-add select { width: 110px; }
+.ss-note { background: #f5e66a33; border: 1px solid #e0cf4a; border-radius: 6px; padding: 6px 8px; cursor: pointer; }
+.ss-note-date { color: var(--muted); font-size: 11px; }
+.ss-media { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* print preview */
+dialog.preview-dlg { width: min(1000px, 96vw); height: 92vh; padding: 0; }
+dialog.preview-dlg[open] { display: flex; flex-direction: column; }
+.preview-head { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.preview-head h2 { margin: 0; flex: 1; font-size: 14px; }
+.preview-scroll { flex: 1; overflow: auto; background: var(--desk); }
+.preview-stage { zoom: var(--preview-zoom, .75); padding: 24px 0; }
+.preview-stage .print-page { margin: 0 auto 24px; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.shot-list-print h3 { margin: 14px 0 4px; font: 700 11pt "Courier New", monospace; }
+.shot-list-print table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+.shot-list-print td, .shot-list-print th { border: 1px solid #999; padding: 2px 6px; text-align: left; }
