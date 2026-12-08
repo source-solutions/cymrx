@@ -360,3 +360,54 @@ button.danger { color: var(--danger); }
 .bd-group li { display: flex; align-items: center; justify-content: space-between; }
 .bd-group a { color: inherit; text-decoration: none; }
 .bd-group a:hover { text-decoration: underline; }
+
+/* ---- milestone 5: storyboard ---- */
+.sb-desk { padding: 20px 24px 60px; background: var(--desk); min-height: 100%; }
+.sb-seq { background: var(--pane); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 18px; }
+.sb-seq-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.sb-seq-title { flex: 1; font-weight: 600; font-size: 14px; background: transparent; border-color: transparent; }
+.sb-seq-title:focus { border-color: var(--line); background: var(--bg); }
+.sb-count { color: var(--muted); font-size: 12px; }
+.sb-strip { display: flex; gap: 12px; padding: 12px; overflow-x: auto; min-height: 120px; align-items: stretch; }
+.sb-shot { flex: none; width: 230px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; cursor: grab; }
+.sb-shot.dragging { opacity: .4; }
+.sb-shot.drop-target { box-shadow: -4px 0 0 var(--accent); }
+.sb-frame { position: relative; aspect-ratio: 4 / 3; background: #1b1b1b; border-radius: 4px; overflow: hidden; display: grid; place-items: center; }
+.sb-shot[data-ratio="16x9"] .sb-frame { aspect-ratio: 16 / 9; }
+.sb-shot[data-ratio="2.39x1"] .sb-frame { aspect-ratio: 2.39 / 1; }
+.sb-shot[data-ratio="1x1"] .sb-frame { aspect-ratio: 1 / 1; }
+.sb-frame img { width: 100%; height: 100%; object-fit: cover; }
+.sb-noimg { color: #888; font-size: 12px; }
+.sb-num { position: absolute; left: 6px; top: 5px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 8px; }
+.sb-title { resize: none; font-size: 12px; }
+.sb-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.sb-tools select { font-size: 11px; padding: 1px 4px; max-width: 100%; }
+.sb-type { flex: 1 1 100%; }
+.sb-ratio, .sb-setup { flex: 1; min-width: 0; }
+.sb-add-shot { flex: none; width: 110px; border-style: dashed; color: var(--muted); background: transparent; white-space: pre-line; }
+.sb-add-seq { border-style: dashed; color: var(--muted); background: transparent; padding: 10px 16px; }
+
+.sb-player { position: fixed; inset: 0; background: #0b0b0b; color: #eee; z-index: 50; display: grid; grid-template-rows: 1fr auto auto; outline: none; }
+.sb-player-stage { display: grid; place-items: center; overflow: hidden; padding: 24px; }
+.sb-player-stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.sb-player-caption { text-align: center; padding: 6px 20px; font-size: 15px; }
+.sb-player-caption .muted { color: #999; font-size: 12px; }
+.sb-player-bar { display: flex; gap: 8px; justify-content: center; align-items: center; padding: 10px 0 18px; }
+.sb-player-bar button, .sb-player-bar select { background: #2a2a2a; color: #eee; border-color: #444; }
+.sb-player-count { color: #aaa; min-width: 60px; text-align: center; }
+
+/* shot setup */
+.setup-desk { display: grid; place-items: center; padding: 24px; min-height: 100%; background: var(--desk); outline: none; }
+.setup-canvas { background: #fbfaf6; box-shadow: 0 1px 3px rgba(0,0,0,.25); max-width: 100%; height: auto; user-select: none; }
+.setup-canvas .setup-layer > g { cursor: move; }
+.setup-canvas .setup-layer > g.selected { filter: drop-shadow(0 0 3px #2f6f62) drop-shadow(0 0 1px #2f6f62); }
+.tb-sep { width: 1px; height: 20px; background: var(--line); }
+
+/* catalog item images */
+.form-media h4 { margin: 16px 0 6px; }
+.media-strip { display: flex; flex-wrap: wrap; gap: 10px; }
+.media-cell { position: relative; margin: 0; width: 120px; }
+.media-cell img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; display: block; background: #222; }
+.media-cell figcaption { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-cell button { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,.6); color: #fff; }
+.media-add { width: 120px; height: 90px; border-style: dashed; color: var(--muted); background: transparent; }

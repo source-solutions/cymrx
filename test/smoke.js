@@ -78,6 +78,10 @@ async function run(win) {
         groups = document.querySelectorAll('.editor-host:not([hidden]) .bd-scenes li').length; a.showScriptView(a.active.editor); }
       return { items, fields, breakdownScenes: groups }; })`);
     log('fixture catalog:', JSON.stringify(fx));
+    const fsb = await js(`import('./js/app.js').then(async m => { const a = m.default; const sb = a.project.tree().find(n => a.project.doctype(n.res) === 'StoryboardDocument2');
+      if (!sb) return null; await a.openDocument(sb.res); await new Promise(r => setTimeout(r, 500));
+      return { shots: a.active.editor.allShots().length, images: [...document.querySelectorAll('.editor-host:not([hidden]) .sb-frame img')].length }; })`);
+    log('fixture storyboard:', JSON.stringify(fsb));
   }
 
   // New film project and type a short scene through the flow rules.
@@ -325,6 +329,61 @@ async function run(win) {
   fs.copyFileSync(bdPdf, path.join(os.tmpdir(), 'cymrx-smoke-breakdown.pdf'));
   fs.unlinkSync(bdPdf);
 
+  /* ---------------- milestone 5 ---------------- */
+  // Generate three original test images in the renderer.
+  const imgs = [];
+  for (let n = 1; n <= 3; n++) {
+    const b64 = await js(`(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; const x = c.getContext('2d');
+      x.fillStyle = ['#c0392b', '#2980b9', '#27ae60'][${n - 1}]; x.fillRect(0, 0, 320, 240); x.fillStyle = '#fff'; x.font = 'bold 120px sans-serif';
+      x.fillText('${n}', 120, 165); return c.toDataURL('image/png').split(',')[1]; })()`);
+    const f = path.join(os.tmpdir(), `cymrx-shot-${process.pid}-${n}.png`);
+    fs.writeFileSync(f, Buffer.from(b64, 'base64'));
+    imgs.push(f);
+  }
+  const sb = await js(`${E}.then(async a => { const r = a.project.addDocument('StoryboardDocument2', 'Boards'); await a.openDocument(r);
+    const ed = a.active.editor; await ed.addShots(0, ${JSON.stringify(imgs)});
+    ed.model.sequences.push({ id: 'x2', title: 'Second', shots: [] }); ed.moveShot(0, 0, 1, 0);
+    ed.model.sequences[0].shots[0].shottype = 'CLOSE UP'; ed.changed(); await ed.render(); ed.syncMedia();
+    return { seqs: ed.model.sequences.map(s => s.shots.length), media: ed.media.list(r).length,
+      imagenos: ed.model.sequences.flatMap(s => s.shots.map(x => x.imageno)), imgsShown: document.querySelectorAll('.editor-host:not([hidden]) .sb-frame img').length }; })`);
+  log('storyboard:', JSON.stringify(sb));
+  if (sb.seqs.join(',') !== '2,1' || sb.media !== 3 || sb.imagenos.join(',') !== '0,1,2' || sb.imgsShown !== 3) throw new Error('storyboard model wrong');
+  // Shot setup with symbols, linked from the first shot.
+  const setup = await js(`${E}.then(async a => { const sbRes = a.active.res; const r = a.project.addDocument('SingleShotDocument', 'Setup A'); await a.openDocument(r);
+    const ed = a.active.editor; const cam = ed.add('camera'); ed.add('actor', 'NELL'); ed.transform(cam, t => { t.x = 200; t.y = 150; t.a = 45; });
+    const sbEd = a.editors.get(sbRes).editor; sbEd.model.sequences[0].shots[0].setupres = r; sbEd.changed();
+    return { items: ed.layer.children.length, t: cam.getAttribute('transform'), res: r }; })`);
+  log('setup:', JSON.stringify({ items: setup.items, t: setup.t }));
+  if (setup.items !== 2 || setup.t !== 'translate(200 150) rotate(45)') throw new Error('shot setup editing failed');
+  // Hostile SVG loaded into a setup document is sanitized.
+  const evil = await js(`${E}.then(async a => { const r = a.project.addDocument('SingleShotDocument', 'Imported');
+    await window.cymrx.project.writeText(a.project.workdir, a.project.localFile(r), '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="window.__svgpwn=1"><script>window.__svgpwn=2</script><g transform="translate(10 10)"><circle r="5" onclick="window.__svgpwn=3"/></g><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject><image href="https://example.com/a.png"/><use xlink:href="https://example.com/x.svg#a"/><rect style="fill:url(https://example.com/p)"/></svg>');
+    await a.openDocument(r); const html = a.active.editor.layer.innerHTML;
+    return { pwn: window.__svgpwn || 0, script: /script|foreignObject|onload|onclick|image|example\\.com/i.test(html), circle: !!a.active.editor.layer.querySelector('circle') }; })`);
+  log('svg sanitize:', JSON.stringify(evil));
+  if (evil.pwn || evil.script || !evil.circle) throw new Error('SVG sanitizer failed');
+  // Player.
+  const player = await js(`${E}.then(async a => { const r = a.project.tree().find(n => a.project.doctype(n.res) === 'StoryboardDocument2').res; await a.openDocument(r);
+    await a.active.editor.play(); await new Promise(r => setTimeout(r, 300)); const p = document.querySelector('.sb-player');
+    const ok = { img: !!p.querySelector('.sb-player-stage img'), count: p.querySelector('.sb-player-count').textContent };
+    p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); ok.closed = !document.querySelector('.sb-player'); return ok; })`);
+  log('player:', JSON.stringify(player));
+  if (!player.img || player.count !== '1 / 3' || !player.closed) throw new Error('storyboard player failed');
+  // Storyboard PDF.
+  const sbPdf = path.join(os.tmpdir(), `cymrx-sb-${process.pid}.pdf`);
+  await js(`${E}.then(async a => { const root = await a.active.editor.printDOM('Smoke'); document.getElementById('print-root').replaceChildren(root);
+    await window.cymrx.printToPDF(${JSON.stringify(sbPdf)}, { pageSize: 'Letter', landscape: true, margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
+    document.getElementById('print-root').replaceChildren(); })`);
+  const sbPages = (fs.readFileSync(sbPdf).toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  log('storyboard pdf pages:', sbPages);
+  if (sbPages !== 1) throw new Error('storyboard PDF page count wrong');
+  fs.copyFileSync(sbPdf, path.join(os.tmpdir(), 'cymrx-smoke-storyboard.pdf')); fs.unlinkSync(sbPdf);
+  // Catalog item media.
+  await js(`${E}.then(async a => { const { Catalog } = await import('./js/catalog.js'); const { Media } = await import('./js/media.js');
+    const c = new Catalog(a.project); const m = new Media(a.project); const k = c.find('Props', 'kettle'); m.add(k, await m.importImage(${JSON.stringify(imgs[2])})); })`);
+  imgs.forEach((f) => fs.unlinkSync(f));
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
+
   const beforeSave = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
   // Save a copy and verify the archive.
   await js(`import('./js/app.js').then(async m => { const a = m.default; const api = window.cymrx;
@@ -366,6 +425,16 @@ async function run(win) {
     return { kettle: !!k, cost: k && c.get(k, 'cost'), tessScenes: tess ? c.scenesUsing(tess).length : 0, ray: !!c.find('Cast', 'RAY'),
       spanRef: span && span.getAttribute('ref') === k }; })`);
   log('M4 after reopen:', JSON.stringify(m4check));
+  const m5check = await js(`${E}.then(async a => { const { Catalog } = await import('./js/catalog.js'); const { Media } = await import('./js/media.js');
+    const p = a.project; const t = p.tree(); const sbRes = t.find(n => p.doctype(n.res) === 'StoryboardDocument2').res;
+    await a.openDocument(sbRes); await new Promise(r => setTimeout(r, 400)); const ed = a.active.editor;
+    const setupRes = t.find(n => p.docTitle(n.res) === 'Setup A').res; await a.openDocument(setupRes); await new Promise(r => setTimeout(r, 200));
+    const c = new Catalog(p); const m = new Media(p);
+    return { shots: ed.model.sequences.map(s => s.shots.length).join(','), type: ed.model.sequences[0].shots[0].shottype,
+      linked: ed.model.sequences[0].shots[0].setupres === setupRes, imgs: document.querySelectorAll('.sb-frame img').length,
+      setupItems: a.active.editor.layer.children.length, itemMedia: m.list(c.find('Props', 'kettle')).length }; })`);
+  log('M5 after reopen:', JSON.stringify(m5check));
+  if (m5check.shots !== '2,1' || m5check.type !== 'CLOSE UP' || !m5check.linked || m5check.imgs < 3 || m5check.setupItems !== 2 || m5check.itemMedia !== 1) throw new Error('M5 data lost on save');
   if (!m4check.kettle || m4check.cost !== '8.00' || m4check.tessScenes !== 6 || m4check.ray || !m4check.spanRef) throw new Error('M4 data lost on save');
   if (!m3check.textOk || !m3check.charOk || m3check.bookmark !== 'https://example.com/ref' || !m3check.extFile) throw new Error('M3 content lost on save');
 

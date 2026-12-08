@@ -63,8 +63,14 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
       headings), per-scene breakdown view with scene details and analysis
       fields, breakdown sheets PDF; deleting an item untags it in all
       scripts. *Deferred to M5:* item media (images attached to items).
-- [ ] **M5 — Storyboard and shots**: storyboard sequences/shots with images,
-      playback, printing; shot setup editor; media attached to catalog items.
+- [x] **M5 — Storyboard and shots**: storyboard editor over the original
+      `storyboard.xml` + `cx:media` layout (images resolved via
+      `imageres`/`imageno`, so storyboards from other machines still show
+      their pictures); sequences and shots with drag between sequences,
+      shot type, aspect ratio, setup links; slideshow player; landscape PDF
+      (6 shots per page); shot setup editor (sanitized SVG, original symbol
+      set: camera, actor, light, set piece, wall, movement, text; drag,
+      rotate, nudge, duplicate, relabel); images on catalog items.
 - [ ] **M6 — Scheduling**: stripboard schedule, shoot days, calendar, locked pages,
       call sheets, and the schedule/script/scene/shoot-day reports.
 - [ ] **M7 — Polish and distribution**: preferences, localisation (upstream

@@ -171,6 +171,8 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Master Catalog', accelerator: 'CmdOrCtrl+Alt+K', click: () => send('catalog') },
         { label: 'Breakdown Sheets PDF…', click: () => send('breakdown-sheets') },
+        { type: 'separator' },
+        { label: 'Play Storyboard', accelerator: 'CmdOrCtrl+Alt+P', click: () => send('play') },
       ],
     },
     {
@@ -215,6 +217,12 @@ ipcMain.handle('dialog:open-file', async (e, filters) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters });
   return r.canceled ? null : r.filePaths[0];
+});
+
+ipcMain.handle('dialog:open-files', async (e, filters) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters });
+  return r.canceled ? [] : r.filePaths;
 });
 
 ipcMain.handle('dialog:save-file', async (e, suggested, filters) => {

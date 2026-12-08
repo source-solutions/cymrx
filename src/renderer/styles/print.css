@@ -43,3 +43,15 @@
 .bd-print-box { border: 1px solid #999; border-top: 4px solid; min-height: 1.1in; padding: 4px 6px; break-inside: avoid; }
 .bd-print-box h5 { margin: 0 0 3px; font-size: 8pt; text-transform: uppercase; }
 .bd-print-box ul { margin: 0; padding-left: 14px; }
+
+/* storyboard print (landscape) */
+.sb-print { font: 9.5pt/1.3 "Helvetica Neue", Arial, sans-serif; color: #000; }
+.sb-print-page { break-after: page; page-break-after: always; display: flex; flex-direction: column; height: 7.4in; }
+.sb-print-page:last-child { break-after: auto; page-break-after: auto; }
+.sb-print-page header { font-weight: 600; border-bottom: 1px solid #000; padding-bottom: 3px; margin-bottom: 8px; }
+.sb-print-page footer { margin-top: auto; text-align: right; font-size: 8pt; color: #555; }
+.sb-print-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 14px; }
+.sb-print-frame { aspect-ratio: 4 / 3; border: 1px solid #000; overflow: hidden; display: grid; place-items: center; }
+.sb-print-frame img { width: 100%; height: 100%; object-fit: cover; }
+.sb-print-label { font-weight: 600; margin-top: 3px; }
+.sb-print-desc { white-space: pre-wrap; max-height: 3.9em; overflow: hidden; }

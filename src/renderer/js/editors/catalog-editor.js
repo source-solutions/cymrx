@@ -6,6 +6,7 @@
  */
 import { Catalog, DEPARTMENTS, DEPT_BY_ID, FORMS, formNameForType } from '../catalog.js';
 import { NS, res as rres } from '../rdf.js';
+import { Media, IMAGE_EXTENSIONS } from '../media.js';
 
 const h = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -134,6 +135,7 @@ export class CatalogEditor {
       wrap.append(sec);
     }
     wrap.append(field('comments', 'Notes', 'area'));
+    wrap.append(this.mediaStrip(r));
 
     const scenes = c.scenesUsing(r);
     const used = h('div', 'form-used');
@@ -146,6 +148,36 @@ export class CatalogEditor {
     used.append(ul);
     wrap.append(used);
     this.formPane.replaceChildren(wrap);
+  }
+
+  mediaStrip(r) {
+    const media = new Media(this.project);
+    const box = h('div', 'form-media');
+    box.append(h('h4', null, 'Images'));
+    const strip = h('div', 'media-strip');
+    const fill = async () => {
+      const cells = [];
+      for (const img of media.list(r)) {
+        const cell = h('figure', 'media-cell');
+        const url = await media.url(img, true);
+        if (url) { const im = document.createElement('img'); im.src = url; im.alt = media.title(img); cell.append(im); }
+        else cell.append(h('span', 'sb-noimg', 'Missing'));
+        const x = h('button', 'icon', '×'); x.title = 'Remove image';
+        x.addEventListener('click', () => { media.remove(r, img); fill(); });
+        cell.append(h('figcaption', null, media.title(img)), x);
+        cells.push(cell);
+      }
+      const add = h('button', 'media-add', '＋ Add Images');
+      add.addEventListener('click', async () => {
+        const files = await window.cymrx.dialogs.openFiles([{ name: 'Images', extensions: IMAGE_EXTENSIONS }]);
+        for (const f of files || []) media.add(r, await media.importImage(f));
+        fill();
+      });
+      strip.replaceChildren(...cells, add);
+    };
+    fill();
+    box.append(strip);
+    return box;
   }
 
   actorField(r) {

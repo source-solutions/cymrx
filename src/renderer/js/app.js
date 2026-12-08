@@ -15,6 +15,8 @@ import { CharacterOutlineEditor, BookmarkEditor, ExternalFileEditor, isWebURL } 
 import { NS, lit } from './rdf.js';
 import { Catalog, DEPARTMENTS, DEPT_BY_CLASS } from './catalog.js';
 import { CatalogEditor } from './editors/catalog-editor.js';
+import { StoryboardEditor } from './editors/storyboard-editor.js';
+import { ShotSetupEditor } from './editors/shot-setup-editor.js';
 import { ScriptBreakdown, tagSelection, removeTag, untagItem, autoBreakdown, renderBreakdownSheets, tagStyles } from './editors/script-breakdown.js';
 import { PAPER } from './pagination.js';
 import { parseFountain, toFountain } from './importer.js';
@@ -140,6 +142,7 @@ class App {
       case 'add-folder': return this.addFolder();
       case 'close-tab': return this.active && this.closeTab(this.active.res);
       case 'undo': return ed?.undo ? ed.undo() : document.execCommand('undo');
+
       case 'redo': return ed?.redo ? ed.redo() : document.execCommand('redo');
       case 'format': return ed instanceof ScriptEditor && ed.setFormatByIndex(args[0]);
       case 'scene-numbers': return ed instanceof ScriptEditor && this.sceneNumbersDialog(ed);
@@ -164,6 +167,7 @@ class App {
       case 'breakdown': return ed instanceof ScriptEditor && (this.active.view === 'breakdown' ? this.showScriptView(ed) : this.showBreakdown(ed));
       case 'breakdown-sheets': return ed instanceof ScriptEditor && this.exportBreakdownSheets(ed);
       case 'catalog': return this.project && this.openDocument(this.project.masterCatalog);
+      case 'play': return ed instanceof StoryboardEditor ? ed.play() : this.toast('Open a storyboard to play it.');
       case 'report': return ed instanceof ScriptEditor && this.showReport(ed);
       case 'import': return this.importScript();
       case 'export': return this.exportScript();
@@ -468,6 +472,8 @@ class App {
     else if (type === 'BookmarkDocument') editor = new BookmarkEditor(args);
     else if (type === 'ExternalDocument') editor = new ExternalFileEditor(args);
     else if (type === 'CatalogDocument') editor = new CatalogEditor(args);
+    else if (type === 'StoryboardDocument2') editor = new StoryboardEditor(args);
+    else if (type === 'SingleShotDocument') editor = new ShotSetupEditor(args);
     else editor = new PlaceholderEditor(p, res, type);
 
     const host = document.createElement('div');
@@ -558,6 +564,7 @@ class App {
     const entry = this.active;
     const ed = entry?.editor;
     if (ed instanceof RichTextEditor) return this.renderRichToolbar(bar, entry);
+    if (ed instanceof StoryboardEditor || ed instanceof ShotSetupEditor) return this.renderVisualToolbar(bar, ed);
     if (!(ed instanceof ScriptEditor)) return;
     const mk = (label, fn, title) => {
       const b = document.createElement('button');
@@ -660,6 +667,38 @@ class App {
     ed.syncToolbar?.();
   }
 
+  renderVisualToolbar(bar, ed) {
+    const mk = (label, fn, title) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = title || label;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    if (ed instanceof StoryboardEditor) {
+      bar.append(
+        mk('＋ Sequence', () => { ed.model.sequences.push({ id: Math.random().toString(36).slice(2, 10), title: `Sequence ${ed.model.sequences.length + 1}`, shots: [] }); ed.changed(); ed.render(); }),
+        mk('▶ Play', () => ed.play(), 'Play the storyboard as a slideshow'),
+        mk('PDF', () => this.exportStoryboardPDF(ed), 'Export storyboard PDF'));
+    } else ed.buildToolbar(bar, mk);
+    const grow = document.createElement('span'); grow.className = 'grow';
+    const stat = document.createElement('span'); stat.className = 'stat'; stat.id = 'script-stats';
+    bar.append(grow, stat);
+    this.renderStats();
+  }
+
+  onSetupSelection(ed) { if (this.active?.editor === ed) this.renderStats(); }
+
+  async exportStoryboardPDF(ed) {
+    const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
+    if (!file) return;
+    const host = $('#print-root');
+    host.replaceChildren(await ed.printDOM(this.project.title));
+    try {
+      await api.printToPDF(file, { pageSize: 'Letter', landscape: true, margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
+      this.toast('Storyboard PDF exported');
+    } finally { host.replaceChildren(); }
+  }
+
   onRichSelectionChanged(ed) {
     if (this.active?.editor === ed) ed.syncToolbar();
   }
@@ -734,6 +773,7 @@ class App {
   renderStats() {
     const ed = this.active?.editor;
     const el = $('#script-stats');
+    if (el && (ed instanceof StoryboardEditor || ed instanceof ShotSetupEditor)) { el.textContent = ed.stats().text; return; }
     if (el && ed instanceof RichTextEditor) {
       const s = ed.stats();
       el.textContent = `${s.words} words · ${s.chars} characters`;

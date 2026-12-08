@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('cymrx', {
     openProject: invoke('dialog:open-project'),
     saveProject: invoke('dialog:save-project'),
     openFile: invoke('dialog:open-file'),
+    openFiles: invoke('dialog:open-files'),
     saveFile: invoke('dialog:save-file'),
     confirm: invoke('dialog:confirm'),
   },
