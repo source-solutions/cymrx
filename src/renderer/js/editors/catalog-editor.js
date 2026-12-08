@@ -7,6 +7,7 @@
 import { Catalog, DEPARTMENTS, DEPT_BY_ID, FORMS, formNameForType } from '../catalog.js';
 import { NS, res as rres } from '../rdf.js';
 import { Media, IMAGE_EXTENSIONS } from '../media.js';
+import { GraphHistory, editingText } from '../history.js';
 
 const h = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -27,6 +28,7 @@ export class CatalogEditor {
     this.filter = '';
     this.dept = '';
     this.el = h('div', 'catalog-desk');
+    this.history = new GraphHistory(project.g);
     this.listPane = h('div', 'catalog-list');
     this.formPane = h('div', 'catalog-form');
     this.el.append(this.listPane, this.formPane);
@@ -119,7 +121,7 @@ export class CatalogEditor {
       input.addEventListener('focus', () => { this._editing = true; });
       input.addEventListener('blur', () => { this._editing = false; });
       input.addEventListener('change', () => {
-        c.set(r, name, input.value);
+        this.op(() => c.set(r, name, input.value));
         if (name === 'title') this.renderList();
       });
       row.append(h('span', null, label), input);
@@ -163,14 +165,14 @@ export class CatalogEditor {
         if (url) { const im = document.createElement('img'); im.src = url; im.alt = media.title(img); cell.append(im); }
         else cell.append(h('span', 'sb-noimg', 'Missing'));
         const x = h('button', 'icon', '×'); x.title = 'Remove image';
-        x.addEventListener('click', () => { media.remove(r, img); fill(); });
+        x.addEventListener('click', () => { this.op(() => media.remove(r, img)); fill(); });
         cell.append(h('figcaption', null, media.title(img)), x);
         cells.push(cell);
       }
       const add = h('button', 'media-add', '＋ Add Images');
       add.addEventListener('click', async () => {
         const files = await window.cymrx.dialogs.openFiles([{ name: 'Images', extensions: IMAGE_EXTENSIONS }]);
-        for (const f of files || []) media.add(r, await media.importImage(f));
+        for (const f of files || []) { const img = await media.importImage(f); this.op(() => media.add(r, img)); }
         fill();
       });
       strip.replaceChildren(...cells, add);
@@ -189,8 +191,7 @@ export class CatalogEditor {
     for (const a of c.items().filter((x) => c.typeOf(x) === 'Actor')) sel.append(new Option(c.title(a), a));
     sel.value = g.get(r, NS.CX + 'actor')?.v || '';
     sel.addEventListener('change', () => {
-      if (sel.value) g.set(r, NS.CX + 'actor', rres(sel.value)); else g.remove(r, NS.CX + 'actor');
-      this.project.touch('catalog');
+      this.op(() => { if (sel.value) g.set(r, NS.CX + 'actor', rres(sel.value)); else g.remove(r, NS.CX + 'actor'); });
     });
     row.append(h('span', null, 'Played by'), sel);
     return row;
@@ -205,8 +206,11 @@ export class CatalogEditor {
     const d = DEPARTMENTS.find((x) => x.label === v.dept);
     const title = d.id === 'Cast' ? v.title.trim().toUpperCase() : v.title.trim();
     const existing = this.catalog.find(d.id, title);
-    const r = existing || this.catalog.addItem(d.id, title, this.isMaster ? null : this.res);
-    if (existing && !this.isMaster) this.catalog.listInCatalog(this.res, existing);
+    const r = this.op(() => {
+      const item = existing || this.catalog.addItem(d.id, title, this.isMaster ? null : this.res);
+      if (existing && !this.isMaster) this.catalog.listInCatalog(this.res, existing);
+      return item;
+    });
     this.selected = r;
     this.renderList();
     this.renderForm();
@@ -221,8 +225,7 @@ export class CatalogEditor {
     const v = await this.app.formDialog('Add Existing Item', [['item', 'Item', labels[0], labels]]);
     if (!v) return;
     const r = choices[labels.indexOf(v.item)];
-    c.listInCatalog(this.res, r);
-    this.project.touch('catalog');
+    this.op(() => c.listInCatalog(this.res, r));
     this.selected = r;
     this.renderList();
     this.renderForm();
@@ -234,20 +237,38 @@ export class CatalogEditor {
     const resp = await window.cymrx.dialogs.confirm({
       type: 'warning',
       message: this.isMaster ? `Delete “${c.title(r)}” from the project?` : `Remove “${c.title(r)}” from this catalog?`,
-      detail: this.isMaster ? `It will be removed from every catalog${scenes ? ` and from ${scenes} scene breakdown${scenes === 1 ? '' : 's'}` : ''}. Tagged words in scripts stay as plain text.` : 'It stays in the master catalog.',
+      detail: this.isMaster ? `It will be removed from every catalog${scenes ? ` and from ${scenes} scene breakdown${scenes === 1 ? '' : 's'}` : ''}. Tagged words in scripts become plain text when the project is saved. Edit ▸ Undo restores it.` : 'It stays in the master catalog.',
       buttons: [this.isMaster ? 'Delete' : 'Remove', 'Cancel'],
     });
     if (resp !== 0) return;
-    if (this.isMaster) {
-      c.removeItem(r);
-      this.app.untagEverywhere?.(r);
-    } else {
-      const seq = c.catalogMembersSeq(this.res);
-      this.project.g.setSeq(seq, this.project.g.seq(seq).filter((o) => o.v !== r));
-      c._removeFromDeptLists(this.res, NS.CX + 'departments', r);
-      this.project.touch('catalog');
-    }
+    // Tags in scripts are kept until the project is saved, so undo can bring
+    // the item back with its tags; saving removes tags of deleted items.
+    this.op(() => {
+      if (this.isMaster) c.removeItem(r);
+      else {
+        const seq = c.catalogMembersSeq(this.res);
+        this.project.g.setSeq(seq, this.project.g.seq(seq).filter((o) => o.v !== r));
+        c._removeFromDeptLists(this.res, NS.CX + 'departments', r);
+      }
+    });
     this.selected = null;
+    this.renderList();
+    this.renderForm();
+  }
+
+  /** Run a catalog change as one undoable step. */
+  op(fn) {
+    const result = this.history.record(fn);
+    this.project.touch('catalog');
+    return result;
+  }
+
+  undo() { if (editingText(this.el)) document.execCommand('undo'); else if (this.history.undo()) this.afterHistory(); }
+  redo() { if (editingText(this.el)) document.execCommand('redo'); else if (this.history.redo()) this.afterHistory(); }
+
+  afterHistory() {
+    if (this.selected && !this.project.g.has(this.selected)) this.selected = null;
+    this.project.touch('catalog');
     this.renderList();
     this.renderForm();
   }

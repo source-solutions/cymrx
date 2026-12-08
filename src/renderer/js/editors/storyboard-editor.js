@@ -377,8 +377,10 @@ export class StoryboardEditor {
 
   /* ---------------- printing ---------------- */
 
-  async printDOM(projectTitle) {
+  async printDOM(projectTitle, paper = 'Letter') {
     const root = h('div', 'sb-print');
+    // Landscape page height minus 0.5in margins (and a little slack).
+    root.style.setProperty('--sb-page-h', paper === 'A4' ? '7.15in' : '7.4in');
     const shots = this.allShots();
     const PER = 6;
     for (let p = 0; p < Math.max(1, Math.ceil(shots.length / PER)); p++) {

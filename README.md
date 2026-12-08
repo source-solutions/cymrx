@@ -72,8 +72,10 @@ same way; see https://www.electron.build/code-signing.
 ## Preferences, autosave and languages
 
 Preferences (Cymrx ▸ Preferences… on macOS, File ▸ Preferences… on Windows/Linux):
-language, appearance (system/light/dark), script font, paper for new
-scripts, autosave interval, spellcheck, and whether breakdown tags are shown.
+language, appearance (system/light/dark), script font, paper size (US Letter
+or A4, used for new scripts and for text, storyboard, breakdown, call sheet
+and schedule PDFs), autosave interval, spellcheck, and whether breakdown
+tags are shown.
 
 Autosave never overwrites your project file: every few minutes, while there
 are unsaved changes, it writes a backup copy to the Backups folder in the

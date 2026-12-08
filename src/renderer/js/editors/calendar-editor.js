@@ -7,6 +7,7 @@
  */
 import { parseICS, serializeICS, Component, dateKey, dateToKey, keyToDate, addDays, dateTime, minutesOf, uid, stamp } from '../ical.js';
 import { Schedule } from '../schedule.js';
+import { History, editingText } from '../history.js';
 
 const h = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -25,6 +26,11 @@ export class CalendarEditor {
     this.month = new Date(now.getFullYear(), now.getMonth(), 1);
     this.el = h('div', 'cal-desk');
     this.shoot = new Map(); // dateKey -> [{label, off}]
+    this.history = new History(() => serializeICS(this.cal), (s) => {
+      this.cal = parseICS(s);
+      this.markDirty();
+      this.render();
+    });
   }
 
   async load() {
@@ -33,6 +39,7 @@ export class CalendarEditor {
     this.cal = parseICS(text || '');
     if (!this.cal.value('VERSION')) this.cal.set('VERSION', '2.0');
     if (!this.cal.value('PRODID')) this.cal.set('PRODID', '-//Cymrx//Cymrx//EN');
+    this.history.reset();
     await this.loadShootDays();
     // Open on the month of the first event, if any.
     const first = this.events().map((e) => dateKey(e.value('DTSTART'))).filter(Boolean).sort()[0];
@@ -67,7 +74,15 @@ export class CalendarEditor {
     this.dirty = false;
   }
 
-  changed() { if (!this.dirty) { this.dirty = true; this.app.onEditorDirty(this); } }
+  markDirty() { if (!this.dirty) { this.dirty = true; this.app.onEditorDirty(this); } }
+
+  changed() {
+    this.markDirty();
+    this.history.commit();
+  }
+
+  undo() { if (editingText(this.el)) document.execCommand('undo'); else this.history.undo(); }
+  redo() { if (editingText(this.el)) document.execCommand('redo'); else this.history.redo(); }
 
   render() {
     const head = h('div', 'cal-head');

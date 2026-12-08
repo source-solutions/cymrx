@@ -478,6 +478,62 @@ async function run(win) {
   if (u.schedRemoved !== u.sched0 - 1 || u.schedUndo !== u.sched0 || u.stripsShown !== 9) throw new Error('stripboard undo wrong');
   await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
 
+  /* ---------------- known-gap fixes ---------------- */
+  const gaps = await js(`${E}.then(async a => {
+    const { Catalog } = await import('./js/catalog.js'); const c = new Catalog(a.project); const out = {};
+    const k = c.find('Props', 'kettle'); const scriptRes = a.project.scripts()[0];
+    await a.openCatalogItem(k); const cat = a.active.editor;
+    // Field edit + undo.
+    cat.op(() => c.set(k, 'cost', '9.50')); a.command('undo'); out.costAfterUndo = c.get(k, 'cost');
+    // Delete while tagged, tag survives, undo restores item.
+    cat.op(() => c.removeItem(k)); out.deleted = !a.project.g.has(k);
+    const page = a.editors.get(scriptRes).editor.page;
+    out.tagKept = !!page.querySelector('span[ref="' + k + '"]');
+    a.command('undo'); out.restored = a.project.g.has(k) && c.title(k) === 'kettle' && c.scenesUsing(k).length === 1;
+    a.command('redo'); out.redone = !a.project.g.has(k); a.command('undo');
+    // Saving prunes tags whose item is gone.
+    const p0 = page.querySelector('p.action'); const ghost = document.createElement('span'); ghost.className = 'props';
+    ghost.setAttribute('ref', 'http://celtx.com/res/doesnotexist'); ghost.textContent = 'ghost'; p0.append(ghost);
+    await a.pruneDeadTags(); out.ghostPruned = !page.querySelector('span[ref$="doesnotexist"]') && p0.textContent.includes('ghost');
+    p0.lastChild.remove ? null : null;
+    // Calendar undo.
+    const calRes = a.project.tree().find(n => a.project.doctype(n.res) === 'CalendarDocument').res; await a.openDocument(calRes);
+    const cal = a.active.editor; const n0 = cal.events().length; const { Component } = await import('./js/ical.js');
+    const ev = new Component('VEVENT'); ev.set('UID', 'undo-test'); ev.setText('SUMMARY', 'Temp'); ev.set('DTSTART', '20270403', [['VALUE', 'DATE']]);
+    cal.cal.children.push(ev); cal.changed(); out.calAdded = cal.events().length - n0;
+    a.command('undo'); out.calUndo = cal.events().length - n0;
+    return out; })`);
+  log('gap fixes:', JSON.stringify(gaps));
+  if (gaps.costAfterUndo !== '8.00' || !gaps.deleted || !gaps.tagKept || !gaps.restored || !gaps.redone || !gaps.ghostPruned || gaps.calAdded !== 1 || gaps.calUndo !== 0)
+    throw new Error('catalog/calendar undo or tag pruning wrong');
+  // Remove the leftover plain "ghost" text so later content checks are unaffected.
+  await js(`${E}.then(a => { const ed = a.editors.get(a.project.scripts()[0]).editor; const p0 = ed.page.querySelector('p.action');
+    const t = [...p0.childNodes].reverse().find(n => n.nodeType === 3 && n.nodeValue.endsWith('ghost')); if (t) t.nodeValue = t.nodeValue.slice(0, -5); })`);
+
+  // AV script prints shots and audio side by side.
+  const av = await js(`${E}.then(async a => { const r = a.project.addDocument('AVDocument', 'Promo'); 
+    await window.cymrx.project.writeText(a.project.workdir, a.project.localFile(r), '<html><head></head><body><p class="sceneheading">OPEN</p><p class="shot">Wide of the quay at first light</p><p class="character">NARRATOR</p><p class="dialog">Every morning the boats go out.</p><p class="shot">Close on a coiled rope</p><p class="character">NARRATOR</p><p class="dialog">Some come back heavier.</p></body></html>');
+    await a.openDocument(r); const ed = a.active.editor; const { renderPrint } = await import('./js/print.js');
+    const { root } = renderPrint(a.printOptions(ed)); const lines = [...root.querySelectorAll('.print-page:not(.title) .pl')];
+    const top = (txt) => lines.find(l => l.textContent.includes(txt))?.style.top;
+    const left = (txt) => parseFloat(lines.find(l => l.textContent.includes(txt))?.style.left);
+    return { sameRow: top('WIDE OF THE QUAY') === top('NARRATOR'), audioRight: left('Every morning') > left('WIDE OF THE QUAY') }; })`);
+  log('av print:', JSON.stringify(av));
+  if (!av.sameRow || !av.audioRight) throw new Error('AV side-by-side printing wrong');
+
+  // Non-script PDFs follow the paper preference.
+  const a4pdf = path.join(os.tmpdir(), `cymrx-a4-${process.pid}.pdf`);
+  await js(`${E}.then(async a => { a.prefs = await window.cymrx.prefs.set({ defaultPaper: 'A4' });
+    const sbRes = a.project.tree().find(n => a.project.doctype(n.res) === 'StoryboardDocument2').res; await a.openDocument(sbRes);
+    const root = await a.active.editor.printDOM('Smoke', a.paperSize()); document.getElementById('print-root').replaceChildren(root);
+    await window.cymrx.printToPDF(${JSON.stringify(a4pdf)}, { pageSize: a.paperSize(), landscape: true, margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
+    document.getElementById('print-root').replaceChildren(); a.prefs = await window.cymrx.prefs.set({ defaultPaper: 'USLetter' }); })`);
+  const mb = (fs.readFileSync(a4pdf).toString('latin1').match(/\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/) || []).slice(1).map(Number);
+  log('A4 storyboard MediaBox:', mb.join(' x '));
+  fs.unlinkSync(a4pdf);
+  if (!(Math.abs(mb[0] - 841.9) < 2 && Math.abs(mb[1] - 595.3) < 2)) throw new Error('storyboard PDF not A4 landscape');
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode === 'film'); a.activate(r); })`);
+
   /* ---------------- milestone 7 ---------------- */
   const prefs = await js(`(async () => { const a = await window.cymrx.prefs.set({ theme: 'dark', autosaveMinutes: 1, defaultPaper: 'A4' });
     const b = await window.cymrx.prefs.set({ theme: 'neon', autosaveMinutes: 7 }); const c = await window.cymrx.prefs.get();

@@ -96,10 +96,10 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
 
 ## Known gaps after M7
 
-- Undo in the production calendar and catalog forms (storyboards, shot
-  setups and the stripboard have undo/redo).
-
 - Translation covers the main UI surfaces only; dialogs and editor panels
   are English.
-- Audio-visual scripts print their two columns sequentially.
-- PDF exports other than scripts are US Letter only.
+
+Resolved since M7: undo/redo in storyboards, shot setups, the stripboard,
+the production calendar and catalog forms (catalog undo reverts only that
+edit's own changes to the project data); audio-visual scripts print video
+and audio side by side; all PDFs follow the paper-size preference.

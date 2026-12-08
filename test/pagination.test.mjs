@@ -122,3 +122,22 @@ test('locking pages never changes the current layout', () => {
   assert.deepEqual(lockedRun.pages.map((p) => p.label), base.pages.map((p) => p.label));
   assert.deepEqual(lockedRun.breaks.map((b) => [b.index, b.line]), base.breaks.map((b) => [b.index, b.line]));
 });
+
+test('audio-visual scripts pair shots with their audio side by side', () => {
+  const paras = [{ cls: 'sceneheading', text: 'OPENING' },
+    { cls: 'character', text: 'VOICE' }, { cls: 'dialog', text: 'Audio before any shot.' }];
+  for (let i = 0; i < 30; i++) {
+    paras.push({ cls: 'shot', text: `Shot ${i}: harbour at dawn, boats moving out.` },
+      { cls: 'character', text: 'NARRATOR' }, { cls: 'dialog', text: `Line ${i} of narration about the harbour and its history.` });
+  }
+  const { pages } = paginate(paras, { mode: 'av' });
+  const rows = pages.flatMap((p) => p.items).filter((i) => i.cls === 'avrow');
+  assert.equal(rows.length, 31);
+  assert.equal(rows[0].left.length, 0, 'audio before the first shot gets an empty video column');
+  assert.equal(rows[1].left[0].cls, 'shot');
+  assert.deepEqual(rows[1].right.map((x) => x.cls), ['character', 'dialog']);
+  // Side by side is shorter than stacking the same content.
+  const stacked = paginate(paras.map((p) => p), { mode: 'film' });
+  assert.ok(pages.length < stacked.pages.length);
+  for (const p of pages) assert.ok(p.items.reduce((n, it) => n + (it.space || 0) + it.lines.length, 0) <= 54);
+});

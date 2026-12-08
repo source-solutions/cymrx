@@ -86,6 +86,25 @@ export function renderPrint(opts) {
         row += it.lines.length;
         continue;
       }
+      if (it.cls === 'avrow') {
+        const drawCol = (col) => {
+          let r = 0;
+          col.forEach((x, k) => {
+            if (k > 0 && x.cls === 'character') r += 1;
+            x.lines.forEach((line) => { pg.append(lineBox(line, x.x, y0 + r * LINE, x.w, x.align)); r += 1; });
+          });
+        };
+        drawCol(it.left);
+        drawCol(it.right);
+        if ([...it.left, ...it.right].some((x) => x.revised)) {
+          const star = el('div', 'pl rev-mark', '*');
+          star.style.top = `${y0}px`;
+          star.style.left = `${LEFT + paper.textChars * CH + 0.4 * IN}px`;
+          pg.append(star);
+        }
+        row += it.lines.length;
+        continue;
+      }
       it.lines.forEach((line, k) => {
         const text = k === 0 && it.inlineName ? line : line;
         pg.append(lineBox(text, it.x, y0 + k * LINE, it.w, it.align));

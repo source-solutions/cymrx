@@ -30,7 +30,7 @@ export function scriptReport(paras, layout, paperKey = 'USLetter') {
   const pageOf = new Map();
   for (const page of layout.pages) {
     for (const it of page.items) {
-      const idxs = it.cls === 'dual' ? [...it.left, ...it.right].map((x) => x.index) : [it.index];
+      const idxs = it.left ? [...it.left, ...it.right].map((x) => x.index) : [it.index];
       if (it.index == null) continue;
       lines.set(it.index, (lines.get(it.index) || 0) + (it.space || 0) + it.lines.length);
       for (const i of idxs) if (!pageOf.has(i)) pageOf.set(i, page.number);

@@ -141,6 +141,14 @@ export function paginate(paras, opts = {}) {
   const blocks = [];
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
+    if (mode === 'av' && it.cls !== 'sceneheading') {
+      // Audio-visual: a row pairs a shot (video) with the audio after it.
+      const left = it.cls === 'shot' ? [it] : [];
+      const right = it.cls === 'shot' ? [] : [it];
+      while (items[i + 1] && !['shot', 'sceneheading'].includes(items[i + 1].cls)) right.push(items[++i]);
+      blocks.push({ type: 'avrow', left, right });
+      continue;
+    }
     if (it.cls === 'character') {
       const speech = [it];
       while (items[i + 1] && SPEECH.has(items[i + 1].cls)) speech.push(items[++i]);
@@ -160,18 +168,19 @@ export function paginate(paras, opts = {}) {
     });
     return h;
   };
-  const height = (b) => (b.type === 'dual'
+  const height = (b) => (b.type === 'avrow' ? Math.max(avColumnHeight(b.left), avColumnHeight(b.right), 1) : b.type === 'dual'
     ? Math.max(speechHeight(b.left), speechHeight(b.right))
     : b.type === 'speech' ? speechHeight(b.items) : b.items[0].lines.length);
   const spaceBefore = (b, prevCls) => {
     if (prevCls == null) return 0;
+    if (b.type === 'avrow') return 1;
     const first = b.type === 'dual' ? b.left[0] : b.items[0];
     return first.g.spaceBefore || (tight(prevCls, first.cls) ? 0 : 1);
   };
-  const lastCls = (b) => (b.type === 'dual' ? 'dialog' : b.items[b.items.length - 1].cls);
+  const lastCls = (b) => (b.type === 'dual' || b.type === 'avrow' ? 'dialog' : b.items[b.items.length - 1].cls);
   /** Smallest piece of a block that may start a page section. */
   const minHead = (b) => {
-    if (b.type === 'dual') return height(b);
+    if (b.type === 'dual' || b.type === 'avrow') return height(b);
     if (b.type === 'speech') return Math.min(height(b), 1 + 2 + (b.items[1]?.cls === 'parenthetical' ? b.items[1].lines.length : 0));
     const it = b.items[0];
     return it.g.split ? Math.min(it.lines.length, 2) : it.lines.length;
@@ -200,7 +209,7 @@ export function paginate(paras, opts = {}) {
     used += space + h;
     prevCls = cls;
   };
-  const firstIndex = (b) => (b.type === 'dual' ? b.left[0].index : b.items[0].index);
+  const firstIndex = (b) => (b.type === 'dual' ? b.left[0].index : b.type === 'avrow' ? (b.left[0] || b.right[0]).index : b.items[0].index);
   newPage(blocks.length ? firstIndex(blocks[0]) : 0);
   if (locked.size) lastLocked = 1;
 
@@ -209,12 +218,12 @@ export function paginate(paras, opts = {}) {
     // A locked page starts here: begin it even if the previous page has room.
     // Locked pages. A lock on any paragraph of this block starts that page
     // here; a lock recorded inside a paragraph reproduces the original split.
-    const blockItems = b.type === 'dual' ? [...b.left, ...b.right] : b.items;
+    const blockItems = b.type === 'dual' || b.type === 'avrow' ? [...b.left, ...b.right] : b.items;
     const hit = blockItems.find((x) => locked.has(x.index) && !usedLocks.has(locked.get(x.index).n));
     if (hit) {
       const lk = locked.get(hit.index);
       usedLocks.add(lk.n);
-      if (lk.line > 0 && b.type !== 'dual' && splitAtLock(b, hit.index, lk.line, lk.n)) continue;
+      if (lk.line > 0 && b.type !== 'dual' && b.type !== 'avrow' && splitAtLock(b, hit.index, lk.line, lk.n)) continue;
       if (page.items.length) newPage(firstIndex(b), 0, lk.n);
       else { page.label = String(lk.n); breaks[breaks.length - 1].label = page.label; lastLocked = lk.n; suffix = 0; }
     }
@@ -320,7 +329,9 @@ export function paginate(paras, opts = {}) {
   }
 
   function placeBlock(b, space, h) {
-    if (b.type === 'dual') {
+    if (b.type === 'avrow') {
+      place({ cls: 'avrow', left: b.left, right: b.right, lines: new Array(h).fill(''), index: firstIndex(b) }, space, h, 'dialog');
+    } else if (b.type === 'dual') {
       place({ cls: 'dual', left: b.left, right: b.right, lines: new Array(h).fill(''), index: b.left[0].index }, space, h, 'dialog');
     } else if (b.type === 'speech') {
       if (b.items[0].g.inlineNext && b.items[1]) {
@@ -364,6 +375,13 @@ export function paginate(paras, opts = {}) {
   }
 
   return { pages, breaks };
+}
+
+/** Lines used by one AV column: items stacked, a blank line between speeches. */
+export function avColumnHeight(items) {
+  let h = 0;
+  items.forEach((it, k) => { if (k > 0 && it.cls === 'character') h += 1; h += it.lines.length; });
+  return h;
 }
 
 /** 1 → A, 2 → B, … 27 → AA */

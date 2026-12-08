@@ -95,6 +95,9 @@ class App {
 
   showStart(show) { $('#start-screen').hidden = !show; }
 
+  /** Paper for non-script PDFs (scripts use their own page setup). */
+  paperSize() { return this.prefs?.defaultPaper === 'A4' ? 'A4' : 'Letter'; }
+
   applyPrefs(p) {
     document.documentElement.style.setProperty('--script-font', `"${p.scriptFont}", "Courier Prime", "Courier New", Courier, monospace`);
     clearInterval(this._autosave);
@@ -132,7 +135,7 @@ class App {
       ['language', 'Language', langLabels[Math.max(0, langs.indexOf(p.language))], langLabels],
       ['theme', 'Appearance', p.theme, ['system', 'light', 'dark']],
       ['scriptFont', 'Script font', p.scriptFont, ['Courier Prime', 'Courier New', 'Courier', 'Menlo']],
-      ['defaultPaper', 'Paper for new scripts', p.defaultPaper, ['USLetter', 'A4']],
+      ['defaultPaper', 'Paper size (new scripts and reports)', p.defaultPaper, ['USLetter', 'A4']],
       ['autosaveMinutes', 'Autosave backup every', String(p.autosaveMinutes), ['0', '1', '2', '5', '10', '15', '30']],
       ['spellcheck', 'Check spelling', p.spellcheck ? 'yes' : 'no', ['yes', 'no']],
       ['showTags', 'Show breakdown tags', p.showTags ? 'yes' : 'no', ['no', 'yes']],
@@ -333,6 +336,7 @@ class App {
       if (!file) return false;
     }
     try {
+      await this.pruneDeadTags();
       for (const { editor } of this.editors.values()) if (editor.dirty && editor.save) await editor.save();
       await api.project.writeText(p.workdir, 'project.rdf', p.serialize());
       await api.project.save(p.workdir, file);
@@ -787,7 +791,7 @@ class App {
     const host = $('#print-root');
     host.replaceChildren(node);
     try {
-      await api.printToPDF(file, { pageSize: 'Letter', landscape, margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
+      await api.printToPDF(file, { pageSize: this.paperSize(), landscape, margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
       this.toast('PDF exported');
       return file;
     } finally { host.replaceChildren(); }
@@ -855,9 +859,9 @@ class App {
     const file = await api.dialogs.saveFile(`${this.project.docTitle(ed.res)}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
     if (!file) return;
     const host = $('#print-root');
-    host.replaceChildren(await ed.printDOM(this.project.title));
+    host.replaceChildren(await ed.printDOM(this.project.title, this.paperSize()));
     try {
-      await api.printToPDF(file, { pageSize: 'Letter', landscape: true, margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
+      await api.printToPDF(file, { pageSize: this.paperSize(), landscape: true, margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
       this.toast('Storyboard PDF exported');
     } finally { host.replaceChildren(); }
   }
@@ -1107,9 +1111,34 @@ class App {
     const host = $('#print-root');
     host.replaceChildren(renderBreakdownSheets(ed, this.project.title));
     try {
-      await api.printToPDF(file, { pageSize: 'Letter', margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 }, printBackground: true });
+      await api.printToPDF(file, { pageSize: this.paperSize(), margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 }, printBackground: true });
       this.toast('Breakdown sheets exported');
     } finally { host.replaceChildren(); }
+  }
+
+  /** Before saving: unwrap script tags whose catalog item no longer exists. */
+  async pruneDeadTags() {
+    const p = this.project;
+    const dead = (ref) => ref && !p.g.has(ref);
+    for (const { editor } of this.editors.values()) {
+      if (!(editor instanceof ScriptEditor)) continue;
+      const spans = [...editor.page.querySelectorAll('span[ref]')].filter((sp) => dead(sp.getAttribute('ref')));
+      if (!spans.length) continue;
+      spans.forEach((sp) => sp.replaceWith(...sp.childNodes));
+      editor.page.normalize();
+      editor.markDirty();
+    }
+    const open = new Set([...this.editors.values()].map((e) => e.res));
+    for (const r of p.scripts()) {
+      if (open.has(r) || !p.localFile(r)) continue;
+      const html = await api.project.readText(p.workdir, p.localFile(r));
+      if (!html || !html.includes(' ref=')) continue;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const spans = [...doc.querySelectorAll('span[ref]')].filter((sp) => dead(sp.getAttribute('ref')));
+      if (!spans.length) continue;
+      spans.forEach((sp) => sp.replaceWith(...sp.childNodes));
+      await api.project.writeText(p.workdir, p.localFile(r), '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">\n' + doc.documentElement.outerHTML);
+    }
   }
 
   /** A catalog item was deleted: remove its tags from all scripts. */
@@ -1199,7 +1228,7 @@ class App {
     host.replaceChildren(wrap);
     try {
       await api.printToPDF(file, {
-        pageSize: 'Letter',
+        pageSize: this.paperSize(),
         margins: { top: 1, bottom: 1, left: 1, right: 1 },
         displayHeaderFooter: true,
         headerTemplate: '<div></div>',
