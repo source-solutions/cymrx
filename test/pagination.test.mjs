@@ -141,3 +141,24 @@ test('audio-visual scripts pair shots with their audio side by side', () => {
   assert.ok(pages.length < stacked.pages.length);
   for (const p of pages) assert.ok(p.items.reduce((n, it) => n + (it.space || 0) + it.lines.length, 0) <= 54);
 });
+
+import { wrapRanges } from '../src/renderer/js/pagination.js';
+
+test('wrapRanges matches wrap and points at the source text', () => {
+  const samples = ['', 'one two three four five six seven', 'line one\nline  two with  spaces\n\nafter blank',
+    'averyveryverylongwordthatmustbebrokenacrosslines and more', '  leading space and trailing   '];
+  for (const t of samples) {
+    for (const w of [7, 12, 25, 60]) {
+      const r = wrapRanges(t, w);
+      assert.deepEqual(r.map((x) => x.text), wrap(t, w));
+      for (const x of r) if (x.text) assert.equal(t.slice(x.start, x.start + x.text.length), x.text);
+    }
+  }
+});
+
+test('formatting runs travel with paragraphs through pagination', () => {
+  const runs = [{ start: 0, end: 4, b: true, i: false, u: false }];
+  const { pages } = paginate([{ cls: 'action', text: 'Bold start then plain.', runs }]);
+  assert.deepEqual(pages[0].items[0].runs, runs);
+  assert.equal(pages[0].items[0].src, 'Bold start then plain.');
+});

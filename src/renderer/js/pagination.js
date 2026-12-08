@@ -96,6 +96,33 @@ export function wrap(text, width, hang = 0) {
   return out;
 }
 
+/**
+ * Like wrap(), but each line also carries its offset in `text`, so styled
+ * ranges can be mapped onto printed lines. Lines are identical to wrap().
+ */
+export function wrapRanges(text, width, hang = 0) {
+  const lines = wrap(text, width, hang);
+  let cursor = 0;
+  return lines.map((line) => {
+    if (!line) {
+      const nl = text.indexOf('\n', cursor);
+      const start = cursor;
+      if (nl >= 0) cursor = nl + 1;
+      return { text: line, start };
+    }
+    const start = text.indexOf(line, cursor);
+    const at = start >= 0 ? start : cursor;
+    cursor = at + line.length;
+    if (text[cursor] === '\n') cursor += 1;
+    return { text: line, start: at };
+  });
+}
+
+/** Upper-case without changing length (keeps ß etc. as is). */
+export function upperSameLength(t) {
+  return [...t].map((c) => { const u = c.toUpperCase(); return u.length === 1 ? u : c; }).join('');
+}
+
 const endsSentence = (s) => /[.!?]["'’”)]*$/.test(s.trim());
 
 /**
@@ -128,8 +155,9 @@ export function paginate(paras, opts = {}) {
     else if (omitting) return;
     const g = geometry(mode, p.cls, paper);
     let text = p.cls === 'sceneheading' && p.omit ? 'OMITTED' : p.text;
-    if (g.upper) text = text.toUpperCase();
+    if (g.upper) text = upperSameLength(text);
     items.push({
+      src: text, runs: p.runs && p.runs.length && !(p.cls === 'sceneheading' && p.omit) ? p.runs : null, hang: g.hang || 0,
       cls: p.cls, index, lines: wrap(text, g.w, g.hang || 0), x: g.x, w: g.w,
       align: g.align || 'left', revised: !!p.revised, scenestr: p.scenestr || null,
       dual: !!p.dual, g,

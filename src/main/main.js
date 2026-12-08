@@ -168,6 +168,14 @@ function buildMenu() {
       submenu: [
         ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ label: `${tr('menu.element')} ${n}`, accelerator: `CmdOrCtrl+${n}`, click: () => send('format', n - 1) })),
         { type: 'separator' },
+        { label: 'Format', submenu: [
+          { label: 'Bold', click: () => send('bold') },
+          { label: 'Italic', click: () => send('italic') },
+          { label: 'Underline', click: () => send('underline') },
+          { type: 'separator' },
+          { label: 'UPPERCASE', accelerator: 'CmdOrCtrl+Shift+U', click: () => send('uppercase') },
+          { label: 'lowercase', accelerator: 'CmdOrCtrl+Shift+L', click: () => send('lowercase') },
+        ] },
         item('menu.insertNote', 'note', 'CmdOrCtrl+Alt+N'),
         item('menu.dualDialog', 'dual', 'CmdOrCtrl+Alt+D'),
         item('menu.omitScene', 'omit'),

@@ -216,6 +216,11 @@ class App {
       case 'scene-numbers': return ed instanceof ScriptEditor && this.sceneNumbersDialog(ed);
       case 'title-page': return ed instanceof ScriptEditor && this.titlePageDialog(ed);
       case 'print': return this.exportPDF();
+      case 'bold': case 'italic': case 'underline':
+        if (ed instanceof ScriptEditor) return ed.toggleInline(cmd);
+        if (ed instanceof RichTextEditor) return ed.exec(cmd);
+        return;
+      case 'uppercase': case 'lowercase': return ed instanceof ScriptEditor && ed.changeCase(cmd === 'uppercase');
       case 'page-setup': return ed instanceof ScriptEditor && this.pageSetupDialog(ed);
       case 'dual': return ed instanceof ScriptEditor && ed.toggleDual();
       case 'note': return (ed instanceof ScriptEditor || ed instanceof RichTextEditor) && this.insertNoteDialog(ed);
@@ -697,7 +702,16 @@ class App {
 
     const grow = document.createElement('span'); grow.className = 'grow';
     const stat = document.createElement('span'); stat.className = 'stat'; stat.id = 'script-stats';
-    const items = [seg, sel, tag, showTags,
+    const fmt = document.createElement('span');
+    fmt.className = 'btn-group';
+    for (const [label, cmd, cls, tip] of [['B', 'bold', 'fmt-b', 'Bold (⌘B)'], ['I', 'italic', 'fmt-i', 'Italic (⌘I)'], ['U', 'underline', 'fmt-u', 'Underline (⌘U)']]) {
+      const b = mk(label, () => { ed.toggleInline(cmd); ed.focus(); }, tip);
+      b.classList.add('fmt', cls);
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.disabled = entry.view !== 'script' || ed.isLocked;
+      fmt.append(b);
+    }
+    const items = [seg, sel, fmt, tag, showTags,
       mk(t('ui.titlePage'), () => this.titlePageDialog(ed)),
       mk('Scenes #', () => this.sceneNumbersDialog(ed), 'Scene numbering'),
       mk('Revise…', () => this.createRevisionDialog(ed), 'Start a new revision'),

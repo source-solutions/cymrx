@@ -11,9 +11,12 @@ import { mintURI } from '../rdf.js';
 import { classifyLines } from '../importer.js';
 import { paginate as layoutPages, PAPER } from '../pagination.js';
 import { NS, res as rres, lit, mintURI as mint } from '../rdf.js';
+import { cleanStyle } from '../sanitize.js';
 
 export const REVISION_COLOURS = ['White', 'Blue', 'Pink', 'Yellow', 'Green', 'Gold', 'Salmon', 'Cherry'];
-const ALLOWED_SPAN_ATTRS = new Set(['class', 'id', 'text', 'date', 'revision', 'token', 'ref', 'src', 'title']);
+const ALLOWED_SPAN_ATTRS = new Set(['class', 'id', 'text', 'date', 'revision', 'token', 'ref', 'src', 'title', 'style']);
+/** Inline formatting kept in scripts (Celtx wrote <b>, <i>, <u>). */
+const INLINE_TAGS = { b: 'b', strong: 'b', i: 'i', em: 'i', u: 'u' };
 const ALLOWED_P_ATTRS = new Set(['class', 'id', 'scenestr', 'omit', 'locked', 'dual', 'revision']);
 
 export class ScriptEditor {
@@ -101,10 +104,20 @@ export class ScriptEditor {
         if (n.nodeType !== Node.ELEMENT_NODE) continue;
         const tag = n.tagName.toLowerCase();
         if (tag === 'br') { into.append(document.createElement('br')); continue; }
-        if (tag === 'span' || tag === 'font' || tag === 'b' || tag === 'i' || tag === 'u') {
+        if (INLINE_TAGS[tag]) {
+          const f = document.createElement(INLINE_TAGS[tag]);
+          walk(n, f);
+          if (f.firstChild) into.append(f);
+          continue;
+        }
+        if (tag === 'span' || tag === 'font') {
           if (tag !== 'span') { walk(n, into); continue; }
           const s = document.createElement('span');
-          for (const a of Array.from(n.attributes)) if (ALLOWED_SPAN_ATTRS.has(a.name)) s.setAttribute(a.name, a.value);
+          for (const a of Array.from(n.attributes)) {
+            if (!ALLOWED_SPAN_ATTRS.has(a.name)) continue;
+            if (a.name === 'style') { const st = cleanStyle(a.value); if (st) s.setAttribute('style', st); }
+            else s.setAttribute(a.name, a.value);
+          }
           if (s.classList.contains('note') || s.classList.contains('media')) s.contentEditable = 'false';
           walk(n, s);
           into.append(s);
@@ -347,6 +360,43 @@ export class ScriptEditor {
     this.afterChange();
   }
 
+  /** Bold / italic / underline as <b>/<i>/<u>, like the original editor. */
+  toggleInline(cmd) {
+    if (this.isLocked) return;
+    const sel = window.getSelection();
+    if (!sel.rangeCount || !this.page.contains(sel.anchorNode)) return;
+    this.snapshot();
+    this._formatting = true;
+    try {
+      document.execCommand('styleWithCSS', false, false);
+      document.execCommand(cmd);
+    } finally { this._formatting = false; }
+    this.afterChange();
+  }
+
+  inlineState() {
+    return { bold: document.queryCommandState('bold'), italic: document.queryCommandState('italic'), underline: document.queryCommandState('underline') };
+  }
+
+  /** Change the case of the selected text (keeps formatting and tags). */
+  changeCase(upper) {
+    if (this.isLocked) return;
+    const sel = window.getSelection();
+    if (!sel.rangeCount || sel.isCollapsed) return;
+    const r = sel.getRangeAt(0);
+    if (!this.page.contains(r.commonAncestorContainer)) return;
+    this.snapshot();
+    const walker = document.createTreeWalker(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+    const conv = (t) => [...t].map((c) => { const x = upper ? c.toUpperCase() : c.toLowerCase(); return x.length === 1 ? x : c; }).join('');
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!r.intersectsNode(n)) continue;
+      const start = n === r.startContainer ? r.startOffset : 0;
+      const end = n === r.endContainer ? r.endOffset : n.length;
+      n.nodeValue = n.nodeValue.slice(0, start) + conv(n.nodeValue.slice(start, end)) + n.nodeValue.slice(end);
+    }
+    this.afterChange();
+  }
+
   setFormatByIndex(i) {
     const e = this.cfg.elements[i];
     if (e) this.setFormat(e[0]);
@@ -378,8 +428,9 @@ export class ScriptEditor {
       e.preventDefault(); this.redo();
     } else if (mod && /^[1-9]$/.test(e.key)) {
       e.preventDefault(); this.setFormatByIndex(Number(e.key) - 1);
-    } else if (mod && ['b', 'i', 'u'].includes(e.key.toLowerCase())) {
-      e.preventDefault(); // script formats are plain text
+    } else if (mod && !e.altKey && ['b', 'i', 'u'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      this.toggleInline({ b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]);
     }
   }
 
@@ -396,7 +447,8 @@ export class ScriptEditor {
       this.insertRevisedText(e.data);
       this.onInput();
     }
-    if (e.inputType === 'formatBold' || e.inputType === 'formatItalic' || e.inputType === 'formatUnderline') e.preventDefault();
+    // Native formatting shortcuts are handled by toggleInline().
+    if (!this._formatting && /^format(Bold|Italic|Underline)$/.test(e.inputType)) e.preventDefault();
   }
 
   maybeSnapshotForDelete() {
@@ -721,6 +773,7 @@ export class ScriptEditor {
       index,
       cls: p.className || 'action',
       text: paragraphText(p),
+      runs: formatRuns(p),
       dual: p.getAttribute('dual') === 'true',
       omit: p.getAttribute('omit') === 'true',
       scenestr: p.getAttribute('scenestr'),
@@ -1165,6 +1218,34 @@ export function paragraphText(p) {
   };
   walk(p);
   return out.replace(/\n$/, '').replace(/ /g, ' ');
+}
+
+/**
+ * Bold/italic/underline ranges of a paragraph, as offsets into
+ * paragraphText(p): [{start, end, b, i, u}].
+ */
+export function formatRuns(p) {
+  const runs = [];
+  let pos = 0;
+  const walk = (n, f) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) {
+        const len = c.nodeValue.length;
+        if (len && (f.b || f.i || f.u)) runs.push({ start: pos, end: pos + len, ...f });
+        pos += len;
+      } else if (c.nodeName === 'BR') pos += 1;
+      else if (c.nodeType === 1 && !c.classList.contains('note') && !c.classList.contains('media')) {
+        const st = c.getAttribute('style') || '';
+        walk(c, {
+          b: f.b || c.nodeName === 'B' || c.nodeName === 'STRONG' || /font-weight:\s*(bold|[6-9]00)/.test(st),
+          i: f.i || c.nodeName === 'I' || c.nodeName === 'EM' || /font-style:\s*italic/.test(st),
+          u: f.u || c.nodeName === 'U' || /text-decoration[^;]*underline/.test(st),
+        });
+      }
+    }
+  };
+  walk(p, { b: false, i: false, u: false });
+  return runs;
 }
 
 /** 1 → A, 2 → B, … 26 → Z, 27 → AA */

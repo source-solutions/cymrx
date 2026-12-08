@@ -5,7 +5,7 @@
  * Renders paginated script pages into a print DOM. Every line is placed
  * on the fixed 6-lines-per-inch grid, so the PDF matches the paginator.
  */
-import { paginate, PAPER } from './pagination.js';
+import { paginate, PAPER, wrapRanges } from './pagination.js';
 
 const IN = 96; // CSS px per inch
 const LINE = IN / 6;
@@ -20,8 +20,44 @@ function el(tag, cls, text) {
   return e;
 }
 
-function lineBox(text, x, y, w, align) {
-  const d = el('div', 'pl', text);
+/**
+ * Fill `d` with `text`, applying bold/italic/underline from `runs`
+ * (offsets into the paragraph) for the slice starting at `start`.
+ */
+function styledLine(d, text, start, runs) {
+  if (!runs || start == null) { d.textContent = text; return d; }
+  const end = start + text.length;
+  const cuts = new Set([start, end]);
+  for (const r of runs) { if (r.end > start && r.start < end) { cuts.add(Math.max(r.start, start)); cuts.add(Math.min(r.end, end)); } }
+  const pts = [...cuts].sort((a, b) => a - b);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]; const b = pts[i + 1];
+    const piece = text.slice(a - start, b - start);
+    const f = runs.find((r) => r.start <= a && r.end >= b);
+    if (!f) { d.append(document.createTextNode(piece)); continue; }
+    const sp = document.createElement('span');
+    if (f.b) sp.style.fontWeight = 'bold';
+    if (f.i) sp.style.fontStyle = 'italic';
+    if (f.u) sp.style.textDecoration = 'underline';
+    sp.textContent = piece;
+    d.append(sp);
+  }
+  return d;
+}
+
+/** Offsets of an item's lines within its paragraph (null when unknown). */
+function lineStarts(it) {
+  if (!it.runs || it.contd || it.src == null) return null;
+  const ranges = wrapRanges(it.src, it.w, it.hang || 0);
+  const suffix = it.continued || it.lineOffset;
+  const base = suffix ? ranges.length - it.lines.length : 0;
+  if (base < 0) return null;
+  const starts = it.lines.map((l, k) => (ranges[base + k] && ranges[base + k].text === l ? ranges[base + k].start : null));
+  return starts.includes(null) ? null : starts;
+}
+
+function lineBox(text, x, y, w, align, start = null, runs = null) {
+  const d = styledLine(el('div', 'pl'), text, start, runs);
   d.style.top = `${y}px`;
   d.style.left = `${LEFT + x * CH}px`;
   d.style.width = `${w * CH}px`;
@@ -91,7 +127,8 @@ export function renderPrint(opts) {
           let r = 0;
           col.forEach((x, k) => {
             if (k > 0 && x.cls === 'character') r += 1;
-            x.lines.forEach((line) => { pg.append(lineBox(line, x.x, y0 + r * LINE, x.w, x.align)); r += 1; });
+            const st = lineStarts(x);
+            x.lines.forEach((line, j) => { pg.append(lineBox(line, x.x, y0 + r * LINE, x.w, x.align, st?.[j], x.runs)); r += 1; });
           });
         };
         drawCol(it.left);
@@ -105,9 +142,9 @@ export function renderPrint(opts) {
         row += it.lines.length;
         continue;
       }
+      const starts = lineStarts(it);
       it.lines.forEach((line, k) => {
-        const text = k === 0 && it.inlineName ? line : line;
-        pg.append(lineBox(text, it.x, y0 + k * LINE, it.w, it.align));
+        pg.append(lineBox(line, it.x, y0 + k * LINE, it.w, it.align, starts?.[k], it.runs));
         if (it.revised) {
           const star = el('div', 'pl rev-mark', '*');
           star.style.top = `${y0 + k * LINE}px`;

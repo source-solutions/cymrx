@@ -72,6 +72,16 @@ async function run(win) {
     if (!tree.length) throw new Error('library is empty after opening fixture');
     const paras = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
     log('script paragraphs loaded:', paras);
+    // Formatting from the original file survives loading and re-serializing.
+    const fmtKept = await js(`import('./js/app.js').then(async m => { const a = m.default; const scr = a.project.scripts()[0]; if (!scr) return null;
+      const raw = await window.cymrx.project.readText(a.project.workdir, a.project.localFile(scr));
+      // Styled text inside paragraphs (empty leftover spans outside paragraphs carry nothing).
+      const count = (h) => { const d = new DOMParser().parseFromString(h, 'text/html'); return { b: d.querySelectorAll('body b').length,
+        styled: [...d.querySelectorAll('body p span[style]')].filter(x => x.textContent.trim()).length,
+        chars: [...d.querySelectorAll('body b')].reduce((n, x) => n + x.textContent.length, 0) }; };
+      const ed = a.editors.get(scr).editor; return { before: count(raw), after: count(ed.serialize()) }; })`);
+    log('formatting kept:', JSON.stringify(fmtKept));
+    if (fmtKept && (fmtKept.after.chars < fmtKept.before.chars || fmtKept.after.styled < fmtKept.before.styled)) throw new Error('script formatting lost on load');
     const fx = await js(`import('./js/app.js').then(async m => { const a = m.default; const scriptRes = a.active && a.active.res;
       await a.openDocument(a.project.masterCatalog); await new Promise(r => setTimeout(r, 200));
       const items = document.querySelectorAll('.editor-host:not([hidden]) .catalog-item').length;
@@ -477,6 +487,21 @@ async function run(win) {
   if (u.setupAdded !== u.setupItems0 + 1 || u.setupUndo !== u.setupItems0 || !u.dragUndo) throw new Error('shot setup undo wrong');
   if (u.schedRemoved !== u.sched0 - 1 || u.schedUndo !== u.sched0 || u.stripsShown !== 9) throw new Error('stripboard undo wrong');
   await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
+
+  /* ---------------- script formatting ---------------- */
+  const fmt = await js(`${E}.then(async a => { const ed = a.editors.get(a.project.scripts()[0]).editor; a.activate(ed.res);
+    const p = ed.page.querySelector('p.action'); const t = [...p.childNodes].find(n => n.nodeType === 3 && n.nodeValue.includes('whistles'));
+    const i = t.nodeValue.indexOf('whistles'); const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 8);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r); ed.page.focus(); a.command('bold');
+    const bold = p.querySelector('b')?.textContent;
+    const r2 = document.createRange(); r2.selectNodeContents(p.querySelector('b')); s.removeAllRanges(); s.addRange(r2); a.command('uppercase');
+    const upper = p.querySelector('b')?.textContent;
+    const { renderPrint } = await import('./js/print.js'); const { root } = renderPrint(a.printOptions(ed));
+    const printedBold = [...root.querySelectorAll('.pl span')].filter(x => x.style.fontWeight === 'bold').map(x => x.textContent).join('|');
+    ed.undo(); ed.undo(); const p2 = ed.page.querySelector('p.action'); const undone = !p2.querySelector('b') && p2.textContent.includes('whistles');
+    return { bold, upper, printedBold, undone }; })`);
+  log('script formatting:', JSON.stringify(fmt));
+  if (fmt.bold !== 'whistles' || fmt.upper !== 'WHISTLES' || fmt.printedBold !== 'WHISTLES' || !fmt.undone) throw new Error('script formatting wrong');
 
   /* ---------------- known-gap fixes ---------------- */
   const gaps = await js(`${E}.then(async a => {
