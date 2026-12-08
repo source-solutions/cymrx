@@ -160,6 +160,7 @@ function buildMenu() {
           ],
         },
         { label: 'Lock / Unlock Script', click: () => send('lock') },
+        { label: 'Lock / Unlock Pages', click: () => send('lock-pages') },
       ],
     },
     {

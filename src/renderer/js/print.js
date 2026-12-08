@@ -36,7 +36,7 @@ function lineBox(text, x, y, w, align) {
  */
 export function renderPrint(opts) {
   const paper = PAPER[opts.paperKey] || PAPER.USLetter;
-  const { pages } = paginate(opts.paras, { mode: opts.mode, paper });
+  const { pages } = paginate(opts.paras, { mode: opts.mode, paper, lockedBreaks: opts.lockedBreaks });
   const root = el('div', 'print-doc');
   root.style.setProperty('--paper-w', `${paper.width}in`);
   root.style.setProperty('--paper-h', `${paper.height}in`);
@@ -50,7 +50,7 @@ export function renderPrint(opts) {
     const pg = el('section', 'print-page');
     const showNum = page.number > 1 || opts.showFirstPageNumber;
     if (showNum) {
-      const n = el('div', 'pl page-number', `${page.number}.`);
+      const n = el('div', 'pl page-number', `${page.label || page.number}.`);
       n.style.top = `${0.5 * IN}px`;
       n.style.right = `${1 * IN}px`;
       pg.append(n);

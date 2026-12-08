@@ -92,3 +92,33 @@ test('page breaks map back to paragraphs', () => {
   assert.equal(breaks[0].index, 0);
   assert.ok(breaks[1].index > 20 && breaks[1].index < 30);
 });
+
+test('locked pages keep their numbers; overflow becomes A-pages', () => {
+  const paras = Array.from({ length: 120 }, (_, i) => ({ cls: 'action', text: `Beat ${i}.` }));
+  const base = paginate(paras);
+  const lockedBreaks = new Map(base.breaks.slice(1).map((b) => [b.index, Number(b.label)]));
+  // Same content: identical labels.
+  assert.deepEqual(paginate(paras, { lockedBreaks }).pages.map((p) => p.label), base.pages.map((p) => p.label));
+  // Insert 40 paragraphs on page 1: page 1 overflows into 1A, 1B; page 2 keeps its number.
+  const grown = [...paras.slice(0, 5), ...Array.from({ length: 40 }, (_, i) => ({ cls: 'action', text: `New ${i}.` })), ...paras.slice(5)];
+  const shift = new Map([...lockedBreaks].map(([i, n]) => [i + 40, n]));
+  const labels = paginate(grown, { lockedBreaks: shift }).pages.map((p) => p.label);
+  assert.equal(labels[0], '1');
+  assert.ok(labels.includes('1A'));
+  assert.ok(labels.indexOf('2') > labels.indexOf('1A'));
+  assert.equal(labels[labels.length - 1], base.pages[base.pages.length - 1].label);
+});
+
+test('locking pages never changes the current layout', () => {
+  const paras = [];
+  for (let s = 0; s < 8; s++) {
+    paras.push({ cls: 'sceneheading', text: `INT. ROOM ${s}` }, { cls: 'action', text: Array.from({ length: 12 }, (_, i) => `Thing ${i} happens here.`).join(' ') },
+      { cls: 'character', text: 'DEE' }, { cls: 'dialog', text: Array.from({ length: 16 }, (_, i) => `Words ${i} keep coming.`).join(' ') });
+  }
+  const base = paginate(paras);
+  assert.ok(base.breaks.some((b) => b.line > 0), 'fixture should include a mid-paragraph break');
+  const lockedBreaks = new Map(base.breaks.slice(1).map((b) => [b.index, { n: Number(b.label), line: b.line }]));
+  const lockedRun = paginate(paras, { lockedBreaks });
+  assert.deepEqual(lockedRun.pages.map((p) => p.label), base.pages.map((p) => p.label));
+  assert.deepEqual(lockedRun.breaks.map((b) => [b.index, b.line]), base.breaks.map((b) => [b.index, b.line]));
+});

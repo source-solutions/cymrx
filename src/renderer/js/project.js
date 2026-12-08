@@ -32,7 +32,7 @@ export const DOCTYPES = [
   { id: 'CharacterOutlineDocument', title: 'Character Outline', group: 'Writing', file: 'charoutline', ext: 'html' },
   { id: 'StoryboardDocument2', title: 'Storyboard', group: 'Production', file: 'storyboard', ext: 'xml' },
   { id: 'SingleShotDocument', title: 'Shot Setup', group: 'Production', file: 'setup', ext: 'svg' },
-  { id: 'ScheduleDocument', title: 'Schedule', group: 'Production', file: 'schedule', ext: 'rdf' },
+  { id: 'ScheduleDocument', title: 'Schedule', group: 'Production', file: 'schedule', ext: 'ics' },
   { id: 'CalendarDocument', title: 'Calendar', group: 'Production', file: 'calendar', ext: 'ics' },
   { id: 'ScriptReportDocument', title: 'Report', group: 'Production', file: null },
   { id: 'CatalogDocument', title: 'Catalog', group: 'Production', file: null },

@@ -111,6 +111,12 @@ export function paginate(paras, opts = {}) {
   const paper = opts.paper || PAPER.USLetter;
   const MAX = paper.lines;
   const MORE = opts.more || '(MORE)';
+  // Locked pages: Map(paragraph index -> page number | {n, line}). Each
+  // locked page starts at the block containing its paragraph.
+  const locked = new Map([...(opts.lockedBreaks || new Map())].map(([i, v]) => [i, typeof v === 'number' ? { n: v, line: 0 } : v]));
+  let lastLocked = null;
+  let suffix = 0;
+  const usedLocks = new Set();
   const CONTD = opts.contdLabel || "(CONT'D)";
 
   /* 1. Turn paragraphs into laid-out items. */
@@ -177,12 +183,16 @@ export function paginate(paras, opts = {}) {
   let page = null;
   let used = 0;
   let prevCls = null;
-  const newPage = (index, line = 0) => {
-    page = { number: pages.length + 1, items: [] };
+  const newPage = (index, line = 0, forced = null) => {
+    let label;
+    if (forced != null) { label = String(forced); lastLocked = forced; suffix = 0; }
+    else if (lastLocked != null) label = `${lastLocked}${letters(++suffix)}`;
+    else label = String(pages.length + 1);
+    page = { number: pages.length + 1, label, items: [] };
     pages.push(page);
     used = 0;
     prevCls = null;
-    breaks.push({ page: page.number, index, line });
+    breaks.push({ page: page.number, label, index, line });
   };
   const place = (entry, space, h, cls) => {
     entry.space = space;
@@ -192,9 +202,22 @@ export function paginate(paras, opts = {}) {
   };
   const firstIndex = (b) => (b.type === 'dual' ? b.left[0].index : b.items[0].index);
   newPage(blocks.length ? firstIndex(blocks[0]) : 0);
+  if (locked.size) lastLocked = 1;
 
   for (let bi = 0; bi < blocks.length; bi++) {
     const b = blocks[bi];
+    // A locked page starts here: begin it even if the previous page has room.
+    // Locked pages. A lock on any paragraph of this block starts that page
+    // here; a lock recorded inside a paragraph reproduces the original split.
+    const blockItems = b.type === 'dual' ? [...b.left, ...b.right] : b.items;
+    const hit = blockItems.find((x) => locked.has(x.index) && !usedLocks.has(locked.get(x.index).n));
+    if (hit) {
+      const lk = locked.get(hit.index);
+      usedLocks.add(lk.n);
+      if (lk.line > 0 && b.type !== 'dual' && splitAtLock(b, hit.index, lk.line, lk.n)) continue;
+      if (page.items.length) newPage(firstIndex(b), 0, lk.n);
+      else { page.label = String(lk.n); breaks[breaks.length - 1].label = page.label; lastLocked = lk.n; suffix = 0; }
+    }
     let space = spaceBefore(b, prevCls);
     const h = height(b);
     const next = blocks[bi + 1];
@@ -253,6 +276,43 @@ export function paginate(paras, opts = {}) {
     placeBlock(b, spaceBefore(b, prevCls), h);
   }
 
+  /** Break a block exactly where a mid-paragraph lock says the page began. */
+  function splitAtLock(b, index, line, n) {
+    let space = spaceBefore(b, prevCls);
+    if (b.type === 'single') {
+      const it = b.items[0];
+      if (it.index !== index || line >= it.lines.length) return false;
+      let head = it.lines.slice(0, line);
+      while (head.length) {
+        const room = MAX - used - space;
+        if (room <= 0) { newPage(it.index, 0); space = 0; continue; }
+        const chunk = head.slice(0, room);
+        place({ ...it, lines: chunk }, space, chunk.length, it.cls);
+        head = head.slice(chunk.length);
+        space = 0;
+        if (head.length) newPage(it.index, 0);
+      }
+      newPage(it.index, line, n);
+      const rest = { ...it, lines: it.lines.slice(line), continued: true };
+      place(rest, 0, rest.lines.length, it.cls);
+      return true;
+    }
+    const k = b.items.findIndex((x) => x.index === index);
+    if (k < 1 || line >= b.items[k].lines.length) return false;
+    const a = [b.items[0], ...b.items.slice(1, k), { ...b.items[k], lines: b.items[k].lines.slice(0, line) }];
+    const c = [{ ...b.items[k], lines: b.items[k].lines.slice(line), lineOffset: line }, ...b.items.slice(k + 1)];
+    const aH = a.reduce((x, it) => x + it.lines.length, 0) + 1;
+    if (used + space + aH > MAX && page.items.length) { newPage(firstIndex(b)); space = 0; }
+    a.forEach((it, i) => placeItem(it, i === 0 ? space : 0));
+    page.items.push({ cls: 'more', lines: [MORE], x: b.items[0].x, w: b.items[0].w, align: 'left', space: 0 });
+    used += 1;
+    newPage(index, line, n);
+    const name = b.items[0];
+    placeItem({ ...name, lines: [`${name.lines.join(' ')} ${CONTD}`.replace(/\s+/g, ' ')], contd: true }, 0);
+    c.forEach((it) => placeItem(it, 0));
+    return true;
+  }
+
   function placeItem(it, space) {
     page.items.push({ ...it, space });
     used += space + it.lines.length;
@@ -304,4 +364,11 @@ export function paginate(paras, opts = {}) {
   }
 
   return { pages, breaks };
+}
+
+/** 1 → A, 2 → B, … 27 → AA */
+function letters(n) {
+  let s = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
 }

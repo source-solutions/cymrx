@@ -726,8 +726,51 @@ export class ScriptEditor {
     }));
   }
 
+  /** Locked page starts: Map(paragraph index -> page number). */
+  lockedBreaks(data = this.paragraphData()) {
+    const spec = this.meta?.['CX.lockedPages'];
+    const out = new Map();
+    if (!spec) return out;
+    const index = new Map(data.map((d) => [d.el.id, d.index]).filter(([id]) => id));
+    for (const part of spec.split(/\s+/)) {
+      const [id, n, line] = part.split(':');
+      if (index.has(id) && Number(n)) out.set(index.get(id), { n: Number(n), line: Number(line) || 0 });
+    }
+    return out;
+  }
+
+  get pagesLocked() { return !!this.meta?.['CX.lockedPages']; }
+
+  /** Lock current page breaks so later edits create A-pages. */
+  lockPages() {
+    const data = this.paragraphData();
+    const { breaks } = layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey], lockedBreaks: this.lockedBreaks(data) });
+    const parts = [];
+    for (const br of breaks.slice(1)) {
+      if (!/^\d+$/.test(br.label)) continue; // A-pages are not re-locked
+      const p = data[br.index]?.el;
+      if (!p) continue;
+      if (!p.id) p.id = mintURI('');
+      parts.push(br.line ? `${p.id}:${br.label}:${br.line}` : `${p.id}:${br.label}`);
+    }
+    this.setMeta('CX.lockedPages', parts.join(' '));
+    this.afterChange();
+    return parts.length + 1;
+  }
+
+  unlockPages() {
+    const head = document.createElement('head');
+    head.innerHTML = this.headHTML;
+    head.querySelector('meta[name="CX.lockedPages"]')?.remove();
+    this.headHTML = head.innerHTML;
+    delete this.meta['CX.lockedPages'];
+    this.markDirty();
+    this.afterChange();
+  }
+
   layout() {
-    return layoutPages(this.paragraphData(), { mode: this.mode, paper: PAPER[this.paperKey] });
+    const data = this.paragraphData();
+    return layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey], lockedBreaks: this.lockedBreaks(data) });
   }
 
   /** Draw page-break guides where the paginator breaks pages. */
@@ -735,7 +778,7 @@ export class ScriptEditor {
     this.page.querySelectorAll('.page-break-marker').forEach((m) => m.remove());
     const data = this.paragraphData();
     if (!data.length) return;
-    const { pages, breaks } = layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey] });
+    const { pages, breaks } = layoutPages(data, { mode: this.mode, paper: PAPER[this.paperKey], lockedBreaks: this.lockedBreaks(data) });
     this.pageCount = pages.length;
     this.lastLayout = { pages, breaks };
     const lineH = parseFloat(getComputedStyle(data[0].el).lineHeight) || 16;
@@ -748,7 +791,7 @@ export class ScriptEditor {
       m.contentEditable = 'false';
       m.style.top = `${y}px`;
       const label = document.createElement('span');
-      label.textContent = `${br.page}.`;
+      label.textContent = `${br.label || br.page}.`;
       m.append(label);
       this.page.append(m);
     }

@@ -82,6 +82,10 @@ async function run(win) {
       if (!sb) return null; await a.openDocument(sb.res); await new Promise(r => setTimeout(r, 500));
       return { shots: a.active.editor.allShots().length, images: [...document.querySelectorAll('.editor-host:not([hidden]) .sb-frame img')].length }; })`);
     log('fixture storyboard:', JSON.stringify(fsb));
+    const fsc = await js(`import('./js/app.js').then(async m => { const a = m.default; const sc = a.project.tree().find(n => a.project.doctype(n.res) === 'ScheduleDocument');
+      if (!sc) return null; await a.openDocument(sc.res); await new Promise(r => setTimeout(r, 300)); const ed = a.active.editor;
+      return { days: ed.schedule.shootDays().length, scheduled: ed.schedule.sceneEvents().length, strips: document.querySelectorAll('.editor-host:not([hidden]) .strip').length }; })`);
+    log('fixture schedule:', JSON.stringify(fsc));
   }
 
   // New film project and type a short scene through the flow rules.
@@ -384,6 +388,51 @@ async function run(win) {
   imgs.forEach((f) => fs.unlinkSync(f));
   await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
 
+  /* ---------------- milestone 6 ---------------- */
+  // Locked pages: lock, then add material to scene 1 -> A-pages appear.
+  const lockInfo = await js(`${E}.then(a => { const ed = a.active.editor; const n = ed.lockPages(); const before = ed.layout().pages.map(p => p.label);
+    const h = ed.page.querySelectorAll('p.sceneheading')[0];
+    for (let i = 0; i < 70; i++) { const p = document.createElement('p'); p.className = 'action'; p.textContent = 'Added beat ' + i + '.'; h.after(p); }
+    const after = ed.layout().pages.map(p => p.label); return { n, before, after }; })`);
+  log('locked pages:', lockInfo.before.join(','), '->', lockInfo.after.join(','));
+  if (!lockInfo.after.includes('1A') || lockInfo.after[lockInfo.after.length - 1] !== lockInfo.before[lockInfo.before.length - 1]) throw new Error('locked pages did not produce A-pages');
+  // Remove the added beats again (keep the script as before), but keep pages locked.
+  await js(`${E}.then(a => { const ed = a.active.editor; [...ed.page.querySelectorAll('p.action')].filter(p => /^Added beat/.test(p.textContent)).forEach(p => p.remove()); ed.afterChange(); })`);
+
+  // Schedule.
+  const sched = await js(`${E}.then(async a => { const r = a.project.addDocument('ScheduleDocument', 'Shoot'); await a.openDocument(r); const ed = a.active.editor;
+    const s = ed.schedule; s.setRange('20270405', '20270409');
+    const scenes = [...ed.scenes.keys()];
+    s.place(scenes[0], '20270405', 0, ed.scenes.get(scenes[0])); s.place(scenes[1], '20270405', 1, ed.scenes.get(scenes[1]));
+    s.place(scenes[2], '20270406', 0, ed.scenes.get(scenes[2])); s.place(scenes[3], '20270408', 0, ed.scenes.get(scenes[3]));
+    s.toggleFlag('X-CELTX-DAYOFF', '20270407', 'Day off'); s.setCompleted(scenes[0], true); ed.changed(); ed.render();
+    const days = s.shootDays();
+    const cs = ed.callSheetDOM(days[0]);
+    const report = ed.reportDOM();
+    return { pool: ed.scenes.size, strips: document.querySelectorAll('.editor-host:not([hidden]) .strip').length,
+      dayNums: days.map(d => d.number), d1: s.dayEighths('20270405'),
+      csScenes: cs.querySelectorAll('table')[0].tBodies[0].rows.length, csCast: cs.querySelectorAll('table')[1].tBodies[0].rows.length,
+      advance: /Advance schedule/.test(cs.textContent), doodRows: report.querySelectorAll('.dood tbody tr').length,
+      done: document.querySelectorAll('.editor-host:not([hidden]) .strip.done').length }; })`);
+  log('schedule:', JSON.stringify(sched));
+  if (sched.pool !== 9 || sched.strips !== 9 || sched.dayNums.join(',') !== '1,2,,3,4' || sched.csScenes !== 2 || sched.csCast < 1 || !sched.advance || sched.doodRows < 2 || sched.done !== 1)
+    throw new Error('schedule wrong');
+  const schedPdf = path.join(os.tmpdir(), `cymrx-sched-${process.pid}.pdf`);
+  await js(`${E}.then(async a => { const ed = a.active.editor; document.getElementById('print-root').replaceChildren(ed.callSheetDOM(ed.schedule.shootDays()[0]), ed.reportDOM());
+    await window.cymrx.printToPDF(${JSON.stringify(schedPdf)}, { pageSize: 'Letter', margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
+    document.getElementById('print-root').replaceChildren(); })`);
+  log('schedule pdf bytes:', fs.statSync(schedPdf).size);
+  fs.copyFileSync(schedPdf, path.join(os.tmpdir(), 'cymrx-smoke-schedule.pdf')); fs.unlinkSync(schedPdf);
+
+  // Calendar with an event and shoot-day overlay.
+  const cal = await js(`${E}.then(async a => { const r = a.project.addDocument('CalendarDocument', 'Production Calendar'); await a.openDocument(r); const ed = a.active.editor;
+    const { Component } = await import('./js/ical.js'); const e = new Component('VEVENT'); e.set('UID', 'test-1'); e.setText('SUMMARY', 'Location scout, harbour'); e.set('DTSTART', '20270402T100000'); e.set('DTEND', '20270402T120000');
+    ed.cal.children.push(e); ed.changed(); await ed.loadShootDays(); ed.month = new Date(2027, 3, 1); ed.render();
+    return { events: document.querySelectorAll('.editor-host:not([hidden]) .cal-event').length, shoot: document.querySelectorAll('.editor-host:not([hidden]) .cal-shoot').length }; })`);
+  log('calendar:', JSON.stringify(cal));
+  if (cal.events !== 1 || cal.shoot !== 5) throw new Error('calendar wrong');
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode); a.activate(r); })`);
+
   const beforeSave = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
   // Save a copy and verify the archive.
   await js(`import('./js/app.js').then(async m => { const a = m.default; const api = window.cymrx;
@@ -434,6 +483,13 @@ async function run(win) {
       linked: ed.model.sequences[0].shots[0].setupres === setupRes, imgs: document.querySelectorAll('.sb-frame img').length,
       setupItems: a.active.editor.layer.children.length, itemMedia: m.list(c.find('Props', 'kettle')).length }; })`);
   log('M5 after reopen:', JSON.stringify(m5check));
+  const m6check = await js(`${E}.then(async a => { const p = a.project; const t = p.tree();
+    const sr = t.find(n => p.doctype(n.res) === 'ScheduleDocument').res; await a.openDocument(sr); const s = a.active.editor.schedule;
+    const cr = t.find(n => p.doctype(n.res) === 'CalendarDocument').res; await a.openDocument(cr); const calEvents = a.active.editor.events().length;
+    const scr = p.scripts()[0]; await a.openDocument(scr); const ed = a.editors.get(scr).editor;
+    return { scheduled: s.sceneEvents().length, off: s.daysOff().size, done: s.sceneEvents().filter(e => e.value('X-CELTX-COMPLETED')).length, calEvents, locked: ed.pagesLocked }; })`);
+  log('M6 after reopen:', JSON.stringify(m6check));
+  if (m6check.scheduled !== 4 || m6check.off !== 1 || m6check.done !== 1 || m6check.calEvents !== 1 || !m6check.locked) throw new Error('M6 data lost on save');
   if (m5check.shots !== '2,1' || m5check.type !== 'CLOSE UP' || !m5check.linked || m5check.imgs < 3 || m5check.setupItems !== 2 || m5check.itemMedia !== 1) throw new Error('M5 data lost on save');
   if (!m4check.kettle || m4check.cost !== '8.00' || m4check.tessScenes !== 6 || m4check.ray || !m4check.spanRef) throw new Error('M4 data lost on save');
   if (!m3check.textOk || !m3check.charOk || m3check.bookmark !== 'https://example.com/ref' || !m3check.extFile) throw new Error('M3 content lost on save');

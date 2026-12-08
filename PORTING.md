@@ -71,8 +71,17 @@ Tested against all 14 template and sample projects that ship with 2.9.7.
       (6 shots per page); shot setup editor (sanitized SVG, original symbol
       set: camera, actor, light, set piece, wall, movement, text; drag,
       rotate, nudge, duplicate, relabel); images on catalog items.
-- [ ] **M6 — Scheduling**: stripboard schedule, shoot days, calendar, locked pages,
-      call sheets, and the schedule/script/scene/shoot-day reports.
+- [x] **M6 — Scheduling**: iCalendar reader/writer that preserves unknown
+      components (VTIMEZONE, X-MOZ-*); stripboard schedule over the original
+      `X-CELTX-*` event layout (shoot start/end, scene events with cached
+      facts, days off, moving days, completed scenes); scenes gathered from
+      every script (closed scripts are paginated off-screen); strips coloured
+      by INT/EXT and DAY/NIGHT with cast IDs; drag between days and the
+      unscheduled pool; call sheets (fields stored as `cx:callsheet_*`) with
+      scenes, cast/actor, crew, contacts, notes and advance schedule;
+      shooting-schedule report and cast day-out-of-days (PDF); production
+      calendar (month view, events, shoot-day overlay); locked pages with
+      A-page numbering (locking never changes the current layout).
 - [ ] **M7 — Polish and distribution**: preferences, localisation (upstream
       ships 40 locales), signed and notarised macOS build, Windows/Linux
       installers, `.celtx` file association.

@@ -8,7 +8,7 @@ import { Project, DOCTYPES, DOCTYPE_BY_ID } from './project.js';
 import { MODES, DOCTYPE_MODE, elementLabel } from './formats.js';
 import { ScriptEditor, REVISION_COLOURS } from './editors/script-editor.js';
 import { ScriptCards } from './editors/script-cards.js';
-import { scriptReport, renderReport } from './editors/script-report.js';
+import { scriptReport, renderReport, formatEighths as formatEighthsShort } from './editors/script-report.js';
 import { renderPrint } from './print.js';
 import { RichTextEditor, OutlineCards } from './editors/rich-text-editor.js';
 import { CharacterOutlineEditor, BookmarkEditor, ExternalFileEditor, isWebURL } from './editors/item-editors.js';
@@ -17,6 +17,9 @@ import { Catalog, DEPARTMENTS, DEPT_BY_CLASS } from './catalog.js';
 import { CatalogEditor } from './editors/catalog-editor.js';
 import { StoryboardEditor } from './editors/storyboard-editor.js';
 import { ShotSetupEditor } from './editors/shot-setup-editor.js';
+import { StripboardEditor } from './editors/stripboard-editor.js';
+import { CalendarEditor } from './editors/calendar-editor.js';
+import { parseHeading } from './editors/script-report.js';
 import { ScriptBreakdown, tagSelection, removeTag, untagItem, autoBreakdown, renderBreakdownSheets, tagStyles } from './editors/script-breakdown.js';
 import { PAPER } from './pagination.js';
 import { parseFountain, toFountain } from './importer.js';
@@ -153,6 +156,10 @@ class App {
       case 'note': return (ed instanceof ScriptEditor || ed instanceof RichTextEditor) && this.insertNoteDialog(ed);
       case 'omit': return ed instanceof ScriptEditor && ed.toggleOmit();
       case 'lock': return ed instanceof ScriptEditor && (ed.setLocked(!ed.isLocked), this.renderToolbar());
+      case 'lock-pages':
+        if (!(ed instanceof ScriptEditor)) return;
+        if (ed.pagesLocked) { ed.unlockPages(); return this.toast('Pages unlocked — pagination flows freely again.'); }
+        return this.toast(`Locked ${ed.lockPages()} pages. New material will go on A-pages.`, 3000);
       case 'revision-create': return ed instanceof ScriptEditor && this.createRevisionDialog(ed);
       case 'revision-marks': return ed instanceof ScriptEditor && ed.setRevisionMarksVisible(!!args[0]);
       case 'revision-clear': return ed instanceof ScriptEditor && this.clearRevisionMarks(ed);
@@ -474,6 +481,8 @@ class App {
     else if (type === 'CatalogDocument') editor = new CatalogEditor(args);
     else if (type === 'StoryboardDocument2') editor = new StoryboardEditor(args);
     else if (type === 'SingleShotDocument') editor = new ShotSetupEditor(args);
+    else if (type === 'ScheduleDocument') editor = new StripboardEditor(args);
+    else if (type === 'CalendarDocument') editor = new CalendarEditor(args);
     else editor = new PlaceholderEditor(p, res, type);
 
     const host = document.createElement('div');
@@ -565,6 +574,7 @@ class App {
     const ed = entry?.editor;
     if (ed instanceof RichTextEditor) return this.renderRichToolbar(bar, entry);
     if (ed instanceof StoryboardEditor || ed instanceof ShotSetupEditor) return this.renderVisualToolbar(bar, ed);
+    if (ed instanceof StripboardEditor || ed instanceof CalendarEditor) return this.renderScheduleToolbar(bar, ed);
     if (!(ed instanceof ScriptEditor)) return;
     const mk = (label, fn, title) => {
       const b = document.createElement('button');
@@ -686,6 +696,96 @@ class App {
     this.renderStats();
   }
 
+  renderScheduleToolbar(bar, ed) {
+    const mk = (label, fn, title) => {
+      const b = document.createElement('button');
+      b.textContent = label; b.title = title || label;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    if (ed instanceof StripboardEditor) {
+      bar.append(
+        mk('Refresh Scenes', async () => { await ed.refreshScenes(); ed.render(); this.renderStats(); }, 'Re-read scenes from the scripts'),
+        mk('Schedule Report PDF', () => this.exportHTMLToPDF(ed.reportDOM(), `${this.project.docTitle(ed.res)} - Schedule.pdf`, { landscape: true })),
+        mk('Day Out of Days', () => this.showHTML(ed.reportDOM().querySelector('.sched-dood') || document.createTextNode('No cast scheduled yet.'), 'Cast Day Out of Days')));
+    } else {
+      bar.append(mk('Refresh Shoot Days', async () => { await ed.loadShootDays(); ed.render(); }));
+    }
+    const grow = document.createElement('span'); grow.className = 'grow';
+    const stat = document.createElement('span'); stat.className = 'stat'; stat.id = 'script-stats';
+    bar.append(grow, stat);
+    this.renderStats();
+  }
+
+  /** Render an element into a PDF via the print root. */
+  async exportHTMLToPDF(node, suggested, { landscape = false } = {}) {
+    const file = await api.dialogs.saveFile(suggested, [{ name: 'PDF', extensions: ['pdf'] }]);
+    if (!file) return null;
+    const host = $('#print-root');
+    host.replaceChildren(node);
+    try {
+      await api.printToPDF(file, { pageSize: 'Letter', landscape, margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 }, printBackground: true });
+      this.toast('PDF exported');
+      return file;
+    } finally { host.replaceChildren(); }
+  }
+
+  showHTML(node, title) {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dlg report-dlg';
+    const h = document.createElement('h2'); h.textContent = title;
+    const close = document.createElement('button'); close.textContent = 'Close'; close.className = 'primary';
+    close.addEventListener('click', () => dlg.close());
+    const menu = document.createElement('menu'); menu.append(close);
+    const wrap = document.createElement('div'); wrap.className = 'script-report'; wrap.append(node);
+    dlg.append(h, wrap, menu);
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.showModal();
+  }
+
+  /**
+   * Scene facts for every script in the project, keyed by scene record:
+   * {ordinal, heading, setting, intext, daynight, eighths, cast[], location, script}
+   */
+  async projectScenes() {
+    const p = this.project;
+    const catalog = new Catalog(p);
+    const out = new Map();
+    for (const res of p.scripts()) {
+      let ed = this.editors.get(res)?.editor;
+      let temp = false;
+      if (!(ed instanceof ScriptEditor)) {
+        ed = new ScriptEditor({ app: { onEditorDirty() {}, onScriptStructureChanged() {}, onElementChanged() {} }, project: p, res, mode: DOCTYPE_MODE[p.doctype(res)] });
+        await ed.load();
+        temp = true;
+      }
+      ed.syncScenes();
+      const report = scriptReport(ed.paragraphData(), ed.layout(), ed.paperKey);
+      const kids = [...ed.page.children];
+      for (const head of ed.page.querySelectorAll(':scope > p.sceneheading')) {
+        const scene = ed.sceneRecord(head);
+        if (!scene) continue;
+        const info = report.scenes.find((x) => x.index === kids.indexOf(head));
+        if (info?.omit) continue;
+        const hd = parseHeading(head.textContent);
+        const cast = catalog.sceneBreakdown(scene).filter((g) => g.dept.id === 'Cast').flatMap((g) => g.items.map((i) => catalog.title(i)));
+        const fromScript = [...(info?.characters || [])];
+        out.set(scene, {
+          ordinal: head.getAttribute('scenestr') || info?.number || '',
+          heading: head.textContent.trim().toUpperCase(),
+          setting: hd.location, intext: hd.ie, daynight: hd.time,
+          eighths: info ? formatEighthsShort(info.eighths) : '',
+          cast: [...new Set([...cast, ...fromScript])],
+          location: p.g.str(scene, NS.CX + 'location'),
+          script: p.docTitle(res),
+        });
+      }
+      if (temp) ed.destroy();
+    }
+    return out;
+  }
+
   onSetupSelection(ed) { if (this.active?.editor === ed) this.renderStats(); }
 
   async exportStoryboardPDF(ed) {
@@ -773,7 +873,7 @@ class App {
   renderStats() {
     const ed = this.active?.editor;
     const el = $('#script-stats');
-    if (el && (ed instanceof StoryboardEditor || ed instanceof ShotSetupEditor)) { el.textContent = ed.stats().text; return; }
+    if (el && (ed instanceof StoryboardEditor || ed instanceof ShotSetupEditor || ed instanceof StripboardEditor || ed instanceof CalendarEditor)) { el.textContent = ed.stats().text; return; }
     if (el && ed instanceof RichTextEditor) {
       const s = ed.stats();
       el.textContent = `${s.words} words · ${s.chars} characters`;
@@ -984,8 +1084,10 @@ class App {
 
   printOptions(ed) {
     const tpOn = ed.meta['CX.printTitlePage'] !== 'false';
+    const paras = ed.paragraphData();
     return {
-      paras: ed.paragraphData(),
+      paras,
+      lockedBreaks: ed.lockedBreaks(paras),
       mode: ed.mode,
       paperKey: ed.paperKey,
       numbering: ed.meta['CX.sceneNumbering'] || 'none',
