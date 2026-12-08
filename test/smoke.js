@@ -564,9 +564,11 @@ async function run(win) {
   const zip = await JSZip.loadAsync(fs.readFileSync(outFile));
   const names = Object.keys(zip.files);
   log('saved archive:', names.join(', '));
-  const scriptName = names.find((n) => /^script-.*\.html$/.test(n));
-  if (!scriptName) throw new Error('saved archive has no script HTML');
-  const html = await zip.file(scriptName).async('string');
+  // The project holds several scripts; check the screenplay typed above.
+  const scriptNames = names.filter((n) => /^script-.*\.html$/.test(n));
+  if (!scriptNames.length) throw new Error('saved archive has no script HTML');
+  const htmls = await Promise.all(scriptNames.map((n) => zip.file(n).async('string')));
+  const html = htmls.find((h) => h.includes('Who left this on?')) || htmls[0];
   if (!html.includes('<p class="character"') || !html.includes('Who left this on?') || html.includes('data-current') || html.includes('page-break-marker'))
     throw new Error('saved script HTML is missing content');
 
