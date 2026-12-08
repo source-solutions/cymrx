@@ -84,7 +84,12 @@ export class CharacterOutlineEditor {
     });
     const del = h('button', 'char-del', 'Remove');
     del.addEventListener('click', () => this.remove(c));
-    card.append(img, name, desc, del);
+    const details = h('button', 'char-details', 'Details…');
+    details.title = 'Open the full character form';
+    details.addEventListener('click', () => this.app.openDocument(c));
+    const actions = h('div', 'char-actions');
+    actions.append(details, del);
+    card.append(img, name, desc, actions);
     return card;
   }
 

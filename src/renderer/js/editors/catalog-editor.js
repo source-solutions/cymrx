@@ -95,106 +95,19 @@ export class CatalogEditor {
   }
 
   renderForm() {
-    const c = this.catalog;
     const r = this.selected;
     if (!r || !this.project.g.has(r)) {
       this.formPane.replaceChildren(h('p', 'catalog-empty', 'Select an item to see its details.'));
       return;
     }
-    const type = c.typeOf(r);
-    const dept = DEPT_BY_ID[type];
-    const form = formNameForType(type);
-    const wrap = h('div', 'form-wrap');
-    const head = h('header', 'form-head');
-    const chip = h('span', 'dept-chip'); chip.style.background = dept?.colour || '#999';
-    head.append(chip, h('span', 'form-type', dept?.label || type));
-    const del = h('button', 'danger', 'Delete Item');
-    del.addEventListener('click', () => this.deleteItem(r));
-    head.append(h('span', 'grow'), del);
-    wrap.append(head);
-
-    const field = (name, label, kind = 'text') => {
-      const row = h('label', 'form-row');
-      let input;
-      if (kind === 'area') { input = h('textarea'); input.rows = 3; } else { input = h('input'); input.type = kind === 'date' ? 'date' : 'text'; }
-      input.value = c.get(r, name);
-      input.addEventListener('focus', () => { this._editing = true; });
-      input.addEventListener('blur', () => { this._editing = false; });
-      input.addEventListener('change', () => {
-        this.op(() => c.set(r, name, input.value));
-        if (name === 'title') this.renderList();
-      });
-      row.append(h('span', null, label), input);
-      return row;
-    };
-    wrap.append(field('title', 'Name'), field('tags', 'Tags'), field('description', 'Description', 'area'));
-    if (type === 'Cast') wrap.append(this.actorField(r));
-    const extra = FORMS[form] || [];
-    if (extra.length) {
-      const sec = h('fieldset', 'form-section');
-      sec.append(h('legend', null, `${dept?.label || 'Item'} details`));
-      for (const [name, label, kind] of extra) sec.append(field(name, label, kind));
-      wrap.append(sec);
-    }
-    wrap.append(field('comments', 'Notes', 'area'));
-    wrap.append(this.mediaStrip(r));
-
-    const scenes = c.scenesUsing(r);
-    const used = h('div', 'form-used');
-    used.append(h('h4', null, `Used in ${scenes.length} scene${scenes.length === 1 ? '' : 's'}`));
-    const ul = h('ul');
-    for (const s of scenes) {
-      const g = this.project.g;
-      ul.append(h('li', null, `${g.str(s, NS.CX + 'ordinal') || '?'}. ${g.str(s, NS.DC + 'title')}`));
-    }
-    used.append(ul);
-    wrap.append(used);
-    this.formPane.replaceChildren(wrap);
-  }
-
-  mediaStrip(r) {
-    const media = new Media(this.project);
-    const box = h('div', 'form-media');
-    box.append(h('h4', null, 'Images'));
-    const strip = h('div', 'media-strip');
-    const fill = async () => {
-      const cells = [];
-      for (const img of media.list(r)) {
-        const cell = h('figure', 'media-cell');
-        const url = await media.url(img, true);
-        if (url) { const im = document.createElement('img'); im.src = url; im.alt = media.title(img); cell.append(im); }
-        else cell.append(h('span', 'sb-noimg', 'Missing'));
-        const x = h('button', 'icon', '×'); x.title = 'Remove image';
-        x.addEventListener('click', () => { this.op(() => media.remove(r, img)); fill(); });
-        cell.append(h('figcaption', null, media.title(img)), x);
-        cells.push(cell);
-      }
-      const add = h('button', 'media-add', '＋ Add Images');
-      add.addEventListener('click', async () => {
-        const files = await window.cymrx.dialogs.openFiles([{ name: 'Images', extensions: IMAGE_EXTENSIONS }]);
-        for (const f of files || []) { const img = await media.importImage(f); this.op(() => media.add(r, img)); }
-        fill();
-      });
-      strip.replaceChildren(...cells, add);
-    };
-    fill();
-    box.append(strip);
-    return box;
-  }
-
-  actorField(r) {
-    const c = this.catalog;
-    const g = this.project.g;
-    const row = h('label', 'form-row');
-    const sel = h('select');
-    sel.append(new Option('— not cast —', ''));
-    for (const a of c.items().filter((x) => c.typeOf(x) === 'Actor')) sel.append(new Option(c.title(a), a));
-    sel.value = g.get(r, NS.CX + 'actor')?.v || '';
-    sel.addEventListener('change', () => {
-      this.op(() => { if (sel.value) g.set(r, NS.CX + 'actor', rres(sel.value)); else g.remove(r, NS.CX + 'actor'); });
-    });
-    row.append(h('span', null, 'Played by'), sel);
-    return row;
+    this.formPane.replaceChildren(buildItemForm({
+      project: this.project,
+      item: r,
+      op: (fn) => this.op(fn),
+      onEditing: (on) => { this._editing = on; },
+      onTitle: () => this.renderList(),
+      onDelete: () => this.deleteItem(r),
+    }));
   }
 
   async addDialog() {
@@ -276,4 +189,154 @@ export class CatalogEditor {
   select(r) { this.selected = r; this.renderList(); this.renderForm(); }
   stats() { return { words: 0 }; }
   destroy() { this._off?.(); }
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared item form                                                     */
+/* ------------------------------------------------------------------ */
+
+const ITEM_LABELS = { SceneDetails: 'Scene Details', Storyboard: 'Storyboard' };
+
+/**
+ * The form for one production item: name, tags, description, the
+ * type-specific fields, notes, images and the scenes that use it.
+ * opts: {project, item, op(fn), onEditing(bool)?, onTitle(title)?, onDelete()?}
+ */
+export function buildItemForm({ project, item: r, op, onEditing, onTitle, onDelete }) {
+  const c = new Catalog(project);
+  const g = project.g;
+  const type = c.anyTypeOf(r);
+  const dept = DEPT_BY_ID[type];
+  const form = c.formFor(r);
+  const wrap = h('div', 'form-wrap');
+  const head = h('header', 'form-head');
+  const chip = h('span', 'dept-chip'); chip.style.background = dept?.colour || '#999';
+  head.append(chip, h('span', 'form-type', dept?.label || ITEM_LABELS[type] || type || 'Item'));
+  if (onDelete) {
+    const del = h('button', 'danger', 'Delete Item');
+    del.addEventListener('click', onDelete);
+    head.append(h('span', 'grow'), del);
+  }
+  wrap.append(head);
+
+  const field = (name, label, kind = 'text') => {
+    const row = h('label', 'form-row');
+    let input;
+    if (kind === 'area') { input = h('textarea'); input.rows = 3; } else { input = h('input'); input.type = kind === 'date' ? 'date' : 'text'; }
+    input.value = c.get(r, name, form);
+    input.dataset.field = name;
+    input.addEventListener('focus', () => onEditing?.(true));
+    input.addEventListener('blur', () => onEditing?.(false));
+    input.addEventListener('change', () => {
+      op(() => c.set(r, name, input.value, form));
+      if (name === 'title') onTitle?.(input.value);
+    });
+    row.append(h('span', null, label), input);
+    return row;
+  };
+  wrap.append(field('title', 'Name'), field('tags', 'Tags'), field('description', 'Description', 'area'));
+  if (type === 'Cast') wrap.append(actorField(c, g, r, op));
+  const extra = FORMS[form] || [];
+  if (extra.length) {
+    const sec = h('fieldset', 'form-section');
+    sec.append(h('legend', null, `${dept?.label || ITEM_LABELS[type] || 'Item'} details`));
+    for (const [name, label, kind] of extra) sec.append(field(name, label, kind));
+    wrap.append(sec);
+  }
+  wrap.append(field('comments', 'Notes', 'area'));
+  wrap.append(mediaStrip(project, r, op));
+
+  const scenes = c.scenesUsing(r);
+  const used = h('div', 'form-used');
+  used.append(h('h4', null, `Used in ${scenes.length} scene${scenes.length === 1 ? '' : 's'}`));
+  const ul = h('ul');
+  for (const s of scenes) ul.append(h('li', null, `${g.str(s, NS.CX + 'ordinal') || '?'}. ${g.str(s, NS.DC + 'title')}`));
+  used.append(ul);
+  wrap.append(used);
+  return wrap;
+}
+
+function mediaStrip(project, r, op) {
+  const media = new Media(project);
+  const box = h('div', 'form-media');
+  box.append(h('h4', null, 'Images'));
+  const strip = h('div', 'media-strip');
+  const fill = async () => {
+    const cells = [];
+    for (const img of media.list(r)) {
+      const cell = h('figure', 'media-cell');
+      const url = await media.url(img, true);
+      if (url) { const im = document.createElement('img'); im.src = url; im.alt = media.title(img); cell.append(im); }
+      else cell.append(h('span', 'sb-noimg', 'Missing'));
+      const x = h('button', 'icon', '×'); x.title = 'Remove image';
+      x.addEventListener('click', () => { op(() => media.remove(r, img)); fill(); });
+      cell.append(h('figcaption', null, media.title(img)), x);
+      cells.push(cell);
+    }
+    const add = h('button', 'media-add', '＋ Add Images');
+    add.addEventListener('click', async () => {
+      const files = await window.cymrx.dialogs.openFiles([{ name: 'Images', extensions: IMAGE_EXTENSIONS }]);
+      for (const f of files || []) { const img = await media.importImage(f); op(() => media.add(r, img)); }
+      fill();
+    });
+    strip.replaceChildren(...cells, add);
+  };
+  fill();
+  box.append(strip);
+  return box;
+}
+
+function actorField(c, g, r, op) {
+  const row = h('label', 'form-row');
+  const sel = h('select');
+  sel.append(new Option('— not cast —', ''));
+  for (const a of c.items().filter((x) => c.typeOf(x) === 'Actor')) sel.append(new Option(c.title(a), a));
+  sel.value = g.get(r, NS.CX + 'actor')?.v || '';
+  sel.addEventListener('change', () => {
+    op(() => { if (sel.value) g.set(r, NS.CX + 'actor', rres(sel.value)); else g.remove(r, NS.CX + 'actor'); });
+  });
+  row.append(h('span', null, 'Played by'), sel);
+  return row;
+}
+
+/* ------------------------------------------------------------------ */
+/* Item documents (Celtx 2.x CharacterDocument, PropDocument, …)        */
+/* ------------------------------------------------------------------ */
+
+export class ItemDocumentEditor {
+  constructor({ app, project, res }) {
+    this.app = app;
+    this.project = project;
+    this.res = res;
+    this.catalog = new Catalog(project);
+    this.history = new GraphHistory(project.g);
+    this.dirty = false;
+    this.el = h('div', 'item-doc-desk');
+  }
+
+  async load() {
+    // Linking a new item is a real change to the project, as in Celtx.
+    this.item = this.catalog.itemForDocument(this.res, { create: true }) || this.res;
+    this.render();
+  }
+
+  render() {
+    this.el.replaceChildren(buildItemForm({
+      project: this.project,
+      item: this.item,
+      op: (fn) => this.op(fn),
+      onTitle: (t) => { if (t.trim()) this.app.renameDocument(this.res, t.trim()); },
+    }));
+  }
+
+  op(fn) {
+    const r = this.history.record(fn);
+    this.project.touch('catalog');
+    return r;
+  }
+
+  undo() { if (editingText(this.el)) document.execCommand('undo'); else if (this.history.undo()) { this.project.touch('catalog'); this.render(); } }
+  redo() { if (editingText(this.el)) document.execCommand('redo'); else if (this.history.redo()) { this.project.touch('catalog'); this.render(); } }
+
+  stats() { return { words: 0 }; }
 }

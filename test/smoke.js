@@ -753,6 +753,39 @@ async function run(win) {
   if (!(Math.abs(mb[0] - 841.9) < 2 && Math.abs(mb[1] - 595.3) < 2)) throw new Error('storyboard PDF not A4 landscape');
   await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.editors.get(k).editor.mode === 'film'); a.activate(r); })`);
 
+  /* ---------------- Celtx 2.x item documents ---------------- */
+  const itemDocs = await js(`${E}.then(async a => { const p = a.project; const { Catalog } = await import('./js/catalog.js'); const c = new Catalog(p);
+    const { NS, lit, res } = await import('./js/rdf.js'); const out = {};
+    // An old-style character document linked (dc:source) to a Cast item with saved fields.
+    const doc = p.addDocument('CharacterDocument', 'HARLAN');
+    const item = 'http://celtx.com/res/oldHarlanItem'; p.g.add(item, NS.RDF + 'type', res(NS.CX + 'Cast'));
+    p.g.set(item, NS.DC + 'title', lit('HARLAN')); p.g.set(item, p.res + '/NS/character-age', lit('52')); p.g.set(item, p.res + '/NS/character-goal', lit('Keep the mill running'));
+    p.g.set(doc, NS.DC + 'source', res(item));
+    await a.openDocument(doc); const ed = a.active.editor;
+    const val = (f) => a.active.host.querySelector('[data-field="' + f + '"]')?.value;
+    out.editor = ed.constructor.name; out.age = val('age'); out.goal = val('goal'); out.formType = a.active.host.querySelector('.form-type')?.textContent;
+    const age = a.active.host.querySelector('[data-field="age"]'); age.value = '53'; age.dispatchEvent(new Event('change'));
+    out.saved = c.get(item, 'age'); a.command('undo'); out.undone = c.get(item, 'age');
+    const name = a.active.host.querySelector('[data-field="title"]'); name.value = 'HARLAN REEVE'; name.dispatchEvent(new Event('change'));
+    out.docRenamed = p.docTitle(doc); out.tab = a.active.tab.querySelector('.label').textContent;
+    // A character document without a linked item gets one, listed in the catalog.
+    const doc2 = p.addDocument('CharacterDocument', 'ODILE'); await a.openDocument(doc2);
+    const linked = p.g.get(doc2, NS.DC + 'source')?.v; out.created = !!linked && c.typeOf(linked) === 'Cast' && c.title(linked) === 'ODILE' && c.items().includes(linked);
+    // Library shows it as a character, not an unknown placeholder.
+    const li = [...document.querySelectorAll('#tree li')].find(x => x.dataset.res === doc2); out.libraryTitle = li?.title; out.placeholder = !!a.active.host.querySelector('.placeholder');
+    // Character Outline card "Details…" opens the character form.
+    const coRes = p.tree().find(n => p.doctype(n.res) === 'CharacterOutlineDocument').res; await a.openDocument(coRes);
+    a.active.host.querySelector('.char-details').click(); await new Promise(r => setTimeout(r, 300));
+    out.detailsEditor = a.active.editor.constructor.name; out.detailsName = a.active.host.querySelector('[data-field="title"]')?.value;
+    out.detailsFields = a.active.host.querySelectorAll('.form-section .form-row').length;
+    return out; })`);
+  log('item documents:', JSON.stringify(itemDocs));
+  const idoc = itemDocs;
+  if (idoc.editor !== 'ItemDocumentEditor' || idoc.age !== '52' || idoc.goal !== 'Keep the mill running' || idoc.formType !== 'Cast' || idoc.saved !== '53' || idoc.undone !== '52'
+    || idoc.docRenamed !== 'HARLAN REEVE' || idoc.tab !== 'HARLAN REEVE' || !idoc.created || idoc.libraryTitle !== 'Character' || idoc.placeholder
+    || idoc.detailsEditor !== 'ItemDocumentEditor' || idoc.detailsName !== 'Tess Marlow' || idoc.detailsFields < 10) throw new Error('item documents wrong');
+  await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.project.docTitle(k) === 'Screenplay'); if (r) a.activate(r); })`);
+
   /* ---------------- milestone 7 ---------------- */
   const prefs = await js(`(async () => { const a = await window.cymrx.prefs.set({ theme: 'dark', autosaveMinutes: 1, defaultPaper: 'A4' });
     const b = await window.cymrx.prefs.set({ theme: 'neon', autosaveMinutes: 7 }); const c = await window.cymrx.prefs.get();
@@ -774,7 +807,9 @@ async function run(win) {
   log('backups kept:', kept.length, 'last has project.rdf:', !!bzip.file('project.rdf'));
   if (kept.length !== 5 || !bzip.file('project.rdf')) throw new Error('autosave backups wrong');
 
-  const beforeSave = await js(`document.querySelectorAll('.editor-host:not([hidden]) .script-page > p').length`);
+  // Count the screenplay's paragraphs from its editor (not whatever is on screen).
+  const beforeSave = await js(`${E}.then(a => { const r = [...a.editors.keys()].find(k => a.project.docTitle(k) === 'Screenplay');
+    a.activate(r); return a.editors.get(r).editor.page.querySelectorAll(':scope > p').length; })`);
   // Save a copy and verify the archive.
   await js(`import('./js/app.js').then(async m => { const a = m.default; const api = window.cymrx;
     for (const {editor} of a.editors.values()) if (editor.dirty) await editor.save();

@@ -305,7 +305,7 @@ dialog.report-dlg { width: min(960px, 94vw); max-height: 88vh; overflow: auto; }
 .char-portrait img { width: 100%; height: 100%; object-fit: cover; }
 .char-name { font-weight: 600; font-size: 14px; }
 .char-desc { min-height: 90px; resize: vertical; }
-.char-del { align-self: flex-end; font-size: 11px; }
+.char-del { font-size: 11px; }
 .char-add { min-height: 150px; border-style: dashed; color: var(--muted); background: transparent; }
 #library.file-drop { outline: 2px dashed var(--accent); outline-offset: -4px; }
 
@@ -538,3 +538,8 @@ dialog.preview-dlg[open] { display: flex; flex-direction: column; }
 .shot-list-print h3 { margin: 14px 0 4px; font: 700 11pt "Courier New", monospace; }
 .shot-list-print table { width: 100%; border-collapse: collapse; font-size: 10pt; }
 .shot-list-print td, .shot-list-print th { border: 1px solid #999; padding: 2px 6px; text-align: left; }
+
+/* item documents and character card actions */
+.item-doc-desk { padding: 20px 28px; overflow: auto; height: 100%; }
+.char-actions { display: flex; justify-content: space-between; gap: 6px; }
+.char-actions button { font-size: 11px; }

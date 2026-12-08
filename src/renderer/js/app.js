@@ -15,8 +15,8 @@ import { RichTextEditor, OutlineCards } from './editors/rich-text-editor.js';
 import { CharacterOutlineEditor, BookmarkEditor, ExternalFileEditor, isWebURL } from './editors/item-editors.js';
 import { NS, lit } from './rdf.js';
 import { initI18n, t, translateDOM, LOCALES } from './i18n.js';
-import { Catalog, DEPARTMENTS, DEPT_BY_CLASS } from './catalog.js';
-import { CatalogEditor } from './editors/catalog-editor.js';
+import { Catalog, DEPARTMENTS, DEPT_BY_CLASS, DEPT_BY_ID, ITEM_DOCTYPES } from './catalog.js';
+import { CatalogEditor, ItemDocumentEditor } from './editors/catalog-editor.js';
 import { StoryboardEditor } from './editors/storyboard-editor.js';
 import { ShotSetupEditor } from './editors/shot-setup-editor.js';
 import { StripboardEditor } from './editors/stripboard-editor.js';
@@ -60,6 +60,15 @@ const TEMPLATES = [
   { id: 'storyboard', name: 'Storyboard', desc: 'Visual sequences', glyph: '▦', docs: [['StoryboardDocument2', 'Storyboard']] },
   { id: 'text', name: 'Novel', desc: 'Prose writing', glyph: '📖', docs: [['TextDocument', 'Manuscript']] },
 ];
+
+/** Library label for a Celtx 2.x item document type. */
+function itemDocLabel(type) {
+  const t = ITEM_DOCTYPES[type];
+  if (!t) return null;
+  if (t === 'Cast') return 'Character';
+  if (t === 'SceneDetails') return 'Scene Details';
+  return DEPT_BY_ID[t]?.label || t;
+}
 
 class App {
   constructor() {
@@ -449,9 +458,9 @@ class App {
       li.draggable = n.res !== p.masterCatalog;
       const type = n.folder ? 'folder' : p.doctype(n.res);
       li.innerHTML = '<span class="glyph"></span><span class="name"></span>';
-      li.querySelector('.glyph').textContent = GLYPH[type] || '•';
+      li.querySelector('.glyph').textContent = GLYPH[type] || (ITEM_DOCTYPES[type] ? (type === 'CharacterDocument' ? '☺' : '◆') : '•');
       li.querySelector('.name').textContent = p.docTitle(n.res);
-      li.title = n.folder ? 'Folder' : (DOCTYPE_BY_ID[type]?.title || type);
+      li.title = n.folder ? 'Folder' : (DOCTYPE_BY_ID[type]?.title || itemDocLabel(type) || type);
       if (n.res === this.selected) li.classList.add('selected');
       li.addEventListener('click', () => this.select(n.res));
       li.addEventListener('dblclick', () => (n.folder ? this.renameItem(n.res) : this.openDocument(n.res)));
@@ -614,6 +623,7 @@ class App {
     else if (type === 'BookmarkDocument') editor = new BookmarkEditor(args);
     else if (type === 'ExternalDocument') editor = new ExternalFileEditor(args);
     else if (type === 'CatalogDocument') editor = new CatalogEditor(args);
+    else if (ITEM_DOCTYPES[type]) editor = new ItemDocumentEditor(args);
     else if (type === 'StoryboardDocument2') editor = new StoryboardEditor(args);
     else if (type === 'SingleShotDocument') editor = new ShotSetupEditor(args);
     else if (type === 'ScheduleDocument') editor = new StripboardEditor(args);

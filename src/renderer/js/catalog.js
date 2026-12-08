@@ -97,6 +97,24 @@ export const FORMS = {
   generic: [],
 };
 
+/**
+ * Celtx 2.x "item documents": library items that open a form for one
+ * production item. doctype → item type (the cx:category in doctypes.rdf).
+ */
+export const ITEM_DOCTYPES = {
+  CharacterDocument: 'Cast', ActorDocument: 'Actor', CrewDocument: 'Crew', SceneDocument: 'SceneDetails',
+  LocationDocument: 'Location', PropDocument: 'Props', WardrobeDocument: 'Wardrobe',
+  AdditionalLabourDocument: 'AdditionalLabour', AnimalHandlerDocument: 'AnimalHandler', AnimalsDocument: 'Animals',
+  CameraDocument: 'Camera', CGIDocument: 'CGI', ConstructionDocument: 'Construction', ElectricsDocument: 'Electrics',
+  ExtrasDocument: 'Extras', GreeneryDocument: 'Greenery', HairDocument: 'Hair', LightsDocument: 'Lights',
+  LivestockDocument: 'Livestock', MakeupDocument: 'Makeup', MechFXDocument: 'MechFX', MiscDocument: 'Misc',
+  MusicDocument: 'Music', OpticalFXDocument: 'OpticalFX', PaintingDocument: 'Painting',
+  ProductionNotesDocument: 'ProductionNotes', SecurityDocument: 'Security', SetDocument: 'Set',
+  SetDressingDocument: 'SetDressing', SoundDocument: 'Sound', SoundFXDocument: 'SoundFX',
+  SpecialEquipmentDocument: 'SpecialEquipment', SpecialFXDocument: 'SpecialFX', StoryboardDocument: 'Storyboard',
+  StuntsDocument: 'Stunts', VehiclesDocument: 'Vehicles', WeaponsDocument: 'Weapons',
+};
+
 export function formNameForType(typeId) {
   switch (typeId) {
     case 'Actor': return 'actor';
@@ -129,6 +147,41 @@ export class Catalog {
     return null;
   }
 
+  /** Item type including the non-catalog ones (SceneDetails, Storyboard). */
+  anyTypeOf(item) {
+    const t = this.typeOf(item);
+    if (t) return t;
+    for (const o of this.g.all(item, RDF + 'type')) {
+      if (o.v === CX + 'SceneDetails') return 'SceneDetails';
+      if (o.v === CX + 'Storyboard') return 'Storyboard';
+    }
+    return null;
+  }
+
+  formFor(item) { return formNameForType(this.anyTypeOf(item)); }
+
+  /**
+   * The production item behind an item document, as Celtx 2.9.7 resolved
+   * it: the dc:source link if present; otherwise (with `create`) a new item
+   * of the document's category, titled like the document and linked back.
+   * Returns null for documents that are not item documents.
+   */
+  itemForDocument(doc, { create = false } = {}) {
+    const linked = this.g.get(doc, DC + 'source')?.v;
+    if (linked && this.g.has(linked)) return linked;
+    const dt = this.g.get(doc, CX + 'doctype')?.v || '';
+    const type = ITEM_DOCTYPES[dt.startsWith(CX) ? dt.slice(CX.length) : dt];
+    if (!type) return null;
+    if (!create) return null;
+    const r = mintURI();
+    this.g.add(r, RDF + 'type', res(CX + type));
+    this.g.set(r, DC + 'title', lit(this.g.str(doc, DC + 'title') || 'Untitled'));
+    this.g.set(doc, DC + 'source', res(r));
+    if (DEPT_BY_ID[type]) this.listInCatalog(this.project.masterCatalog, r);
+    this.project.touch('catalog');
+    return r;
+  }
+
   isItem(r) { return !!this.typeOf(r); }
 
   catalogMembersSeq(catalogDoc = this.project.masterCatalog) {
@@ -155,12 +208,12 @@ export class Catalog {
     return `${this.project.res}/NS/${form}-${field}`;
   }
 
-  get(item, field) {
-    return this.g.str(item, this.predicate(formNameForType(this.typeOf(item)), field));
+  get(item, field, form = this.formFor(item)) {
+    return this.g.str(item, this.predicate(form, field));
   }
 
-  set(item, field, value) {
-    const p = this.predicate(formNameForType(this.typeOf(item)), field);
+  set(item, field, value, form = this.formFor(item)) {
+    const p = this.predicate(form, field);
     if (value == null || value === '') this.g.remove(item, p);
     else this.g.set(item, p, lit(value));
     this.project.touch('catalog');

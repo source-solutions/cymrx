@@ -79,3 +79,19 @@ if (fs.existsSync(SAMPLES)) {
     assert.ok(actors.some((a) => c.get(a, 'considered-for')), 'actor-considered-for should map to the actor form');
   });
 }
+
+test('item documents resolve or create their linked item like Celtx 2.9.7', () => {
+  const p = Project.createEmpty(loc);
+  const c = new Catalog(p);
+  const doc = p.addDocument('CharacterDocument', 'NELL');
+  assert.equal(c.itemForDocument(doc), null, 'no item until created');
+  const item = c.itemForDocument(doc, { create: true });
+  assert.equal(c.typeOf(item), 'Cast');
+  assert.equal(c.title(item), 'NELL');
+  assert.equal(c.itemForDocument(doc), item, 'dc:source link is followed');
+  c.set(item, 'age', '34');
+  assert.ok([...p.g.subjects.get(item).keys()].some((k) => k.endsWith('/NS/character-age')));
+  assert.ok(c.items().includes(item), 'listed in the master catalog');
+  const scene = c.itemForDocument(p.addDocument('SceneDocument', 'Scene 1'), { create: true });
+  assert.equal(c.formFor(scene), 'scene');
+});
