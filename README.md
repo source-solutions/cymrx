@@ -116,8 +116,57 @@ The hardened-runtime entitlements Electron needs are in
 `build/entitlements.mac.plist`. To build without signing even when a
 certificate is in the keychain, set `CSC_IDENTITY_AUTO_DISCOVERY=false`.
 
-Windows signing uses `CSC_LINK`/`CSC_KEY_PASSWORD` (or `WIN_CSC_LINK`) the
-same way; see https://www.electron.build/code-signing.
+### Building for Windows
+
+You need a Windows PC. Builds have been made with Node 26 and npm 11 on
+Windows 11 ARM64; administrator rights and Developer Mode are not needed.
+Install Node.js if you don't have it (for example `scoop install nodejs-lts`
+or `winget install OpenJS.NodeJS.LTS`), then run `npm install` first.
+
+```powershell
+# One installer covering x64 and ARM64
+npm run dist:win
+
+# One architecture only
+npx electron-builder --win nsis --arm64    # ARM64
+npx electron-builder --win nsis --x64      # x64
+
+# Just the app, no installer (for this PC's architecture)
+npm run pack
+```
+
+Output in `dist\`:
+
+| File | What it is |
+|---|---|
+| `Cymrx Setup <version>.exe` | NSIS installer; installs the x64 or ARM64 app to match the PC |
+| `win-unpacked\Cymrx.exe` | The x64 app itself, runnable without installing |
+| `win-arm64-unpacked\Cymrx.exe` | The ARM64 app itself, runnable without installing |
+
+Things to know:
+
+- **Quit Cymrx before rebuilding**, for the same reason as on macOS. Windows
+  may also refuse to overwrite files in `dist\` while the app is running.
+- **Keep `build.toolsets.winCodeSign` in `package.json`.** It makes
+  electron-builder download a newer bundle of signing tools. The older
+  default bundle contains macOS symlinks, which Windows can't create without
+  administrator rights or Developer Mode, and the build fails with
+  "Cannot create symbolic link : A required privilege is not held by the
+  client".
+- **Antivirus can slow the last step.** electron-builder may print "output
+  file is locked for writing (maybe by virus scanner)" and wait; the build
+  continues once the scan finishes.
+- **Unsigned builds trigger SmartScreen.** On another PC, Windows shows
+  "Windows protected your PC"; choose **More info ▸ Run anyway**. Signing
+  removes the warning.
+- **x64 builds made on an ARM64 PC** run there under emulation. Test them on
+  an x64 PC before release.
+
+### Windows signing
+
+Windows signing uses `CSC_LINK`/`CSC_KEY_PASSWORD` (or `WIN_CSC_LINK` and
+`WIN_CSC_KEY_PASSWORD`) the same way as macOS; see
+https://www.electron.build/code-signing.
 
 ## Script import and export
 

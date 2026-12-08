@@ -23,7 +23,7 @@
   "devDependencies": {
     "@xmldom/xmldom": "^0.8.10",
     "electron": "^33.2.1",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.18.0"
   },
   "author": {
     "name": "Cymrx contributors"
@@ -32,6 +32,9 @@
   "build": {
     "appId": "org.cymrx.app",
     "productName": "Cymrx",
+    "toolsets": {
+      "winCodeSign": "1.1.0"
+    },
     "copyright": "Derived from Celtx 2.9.7 (MPL 2.0). Not affiliated with Celtx Inc.",
     "directories": {
       "output": "dist",
@@ -87,5 +90,8 @@
       "category": "Office",
       "maintainer": "Cymrx contributors"
     }
+  },
+  "allowScripts": {
+    "electron@33.2.1": true
   }
 }
