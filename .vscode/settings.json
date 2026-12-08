@@ -1,0 +1,6 @@
+{
+  // upstream/ holds a reference checkout of the original Celtx repository
+  // (tracking its own origin/master). Don't let VS Code pick it up as a
+  // second repository in Source Control.
+  "git.repositoryScanIgnoredFolders": ["node_modules", "upstream"]
+}
